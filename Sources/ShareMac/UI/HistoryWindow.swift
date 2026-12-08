@@ -152,7 +152,7 @@ private struct HistoryCard: View {
                         .foregroundStyle(.white, .black.opacity(0.4))
                 }
                 if hovering {
-                    GlassEffectContainer(spacing: 6) {
+                    GlassContainer(spacing: 6) {
                         HStack(spacing: 6) { actions }
                     }
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -172,7 +172,7 @@ private struct HistoryCard: View {
             .padding(.horizontal, 4)
         }
         .padding(8)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .glassBackground(in: .rect(cornerRadius: 18))
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
         .onTapGesture(count: 2) { open() }
         .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
@@ -228,7 +228,7 @@ private struct CardButton: View {
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 18, height: 18)
         }
-        .buttonStyle(.glass)
+        .glassButtonStyle()
         .buttonBorderShape(.circle)
         .help(help)
     }

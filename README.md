@@ -34,11 +34,11 @@ While annotating: `V R E L A P H T N S X B` switch tools, ↩ or double-click = 
 
 ## Download
 
-Every GitHub release has a `ShareMac-<tag>.zip` built by `.github/workflows/release.yml` (Apple silicon, macOS 26+). The build is ad-hoc signed and not notarized, so macOS blocks the first launch: unzip, move `ShareMac.app` to `/Applications`, then run `xattr -dr com.apple.quarantine /Applications/ShareMac.app`, or allow it under System Settings › Privacy & Security › Open Anyway.
+Every GitHub release has a `ShareMac-<tag>.zip` built by `.github/workflows/release.yml` (Apple silicon, macOS 15+). The build is ad-hoc signed and not notarized, so macOS blocks the first launch: unzip, move `ShareMac.app` to `/Applications`, then run `xattr -dr com.apple.quarantine /Applications/ShareMac.app`, or allow it under System Settings › Privacy & Security › Open Anyway.
 
 ## Build
 
-Requires macOS 26+ and Swift 6 (the Command Line Tools are enough, Xcode isn't needed).
+Requires macOS 15+ and Swift 6 (the Command Line Tools are enough, Xcode isn't needed).
 
 ```sh
 ./scripts/build-app.sh             # → build/ShareMac.app

@@ -5,7 +5,7 @@ struct AnnotationToolbar: View {
     @ObservedObject var model: AnnotatorModel
 
     var body: some View {
-        GlassEffectContainer(spacing: 10) {
+        GlassContainer(spacing: 10) {
             VStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 8) {
                     toolsGroup
@@ -33,7 +33,7 @@ struct AnnotationToolbar: View {
             }
         }
         .padding(5)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassBackground(in: .capsule, interactive: true)
     }
 
     private var historyGroup: some View {
@@ -46,7 +46,7 @@ struct AnnotationToolbar: View {
                 .disabled(model.selectedID == nil)
         }
         .padding(5)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassBackground(in: .capsule, interactive: true)
     }
 
     private var styleGroup: some View {
@@ -68,7 +68,7 @@ struct AnnotationToolbar: View {
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 10)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassBackground(in: .capsule, interactive: true)
     }
 
     private var actionsGroup: some View {
@@ -80,7 +80,7 @@ struct AnnotationToolbar: View {
             ToolbarIconButton(symbol: "xmark", help: "Cancel (Esc)") { model.perform(.cancel) }
         }
         .padding(5)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassBackground(in: .capsule, interactive: true)
     }
 
     private var doneButton: some View {
@@ -93,7 +93,7 @@ struct AnnotationToolbar: View {
         .buttonStyle(.plain)
         .foregroundStyle(.white)
         .padding(5)
-        .glassEffect(.regular.tint(.accentColor).interactive(), in: .circle)
+        .glassBackground(in: .circle, tint: .accentColor, interactive: true)
         .help("Done – run after-capture tasks (↩)")
     }
 }

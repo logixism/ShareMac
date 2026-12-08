@@ -14,7 +14,7 @@ struct MenuPanelView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
 
-            GlassEffectContainer(spacing: 10) {
+            GlassContainer(spacing: 10) {
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(HotkeyAction.allCases) { action in
                         CaptureTile(action: action,
@@ -33,7 +33,7 @@ struct MenuPanelView: View {
                 Spacer()
                 ForEach([3, 5, 10], id: \.self) { seconds in
                     Button("\(seconds)s") { run(.captureRegion, delay: Double(seconds)) }
-                        .buttonStyle(.glass)
+                        .glassButtonStyle()
                         .controlSize(.small)
                 }
             }
@@ -56,7 +56,7 @@ struct MenuPanelView: View {
                 .help("Quit ShareMac")
                 .buttonBorderShape(.circle)
             }
-            .buttonStyle(.glass)
+            .glassButtonStyle()
             .controlSize(.small)
         }
         .padding(16)
@@ -79,7 +79,7 @@ struct MenuPanelView: View {
                 Image(systemName: "gearshape")
                     .frame(width: 18, height: 18)
             }
-            .buttonStyle(.glass)
+            .glassButtonStyle()
             .buttonBorderShape(.circle)
             .help("Settings")
         }
@@ -148,7 +148,7 @@ private struct CaptureTile: View {
             }
             .frame(maxWidth: .infinity, minHeight: 70)
         }
-        .buttonStyle(.glass)
+        .glassButtonStyle()
         .buttonBorderShape(.roundedRectangle(radius: 16))
         .help(action.title)
     }

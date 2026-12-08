@@ -78,12 +78,12 @@ private struct QuickAccessView: View {
     var body: some View {
         VStack(spacing: 10) {
             preview
-            GlassEffectContainer(spacing: 6) {
+            GlassContainer(spacing: 6) {
                 HStack(spacing: 6) { actions }
             }
         }
         .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassBackground(in: .rect(cornerRadius: 24))
         .padding(16)
         .fixedSize()
         .onHover { state.hovering = $0 }
@@ -208,7 +208,7 @@ private struct QuickButton: View {
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 22, height: 22)
         }
-        .buttonStyle(.glass)
+        .glassButtonStyle()
         .buttonBorderShape(.circle)
         .help(help)
     }

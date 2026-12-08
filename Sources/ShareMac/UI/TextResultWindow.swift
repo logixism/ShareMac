@@ -46,7 +46,7 @@ private struct TextResultView: View {
                 Button(action: close) {
                     Image(systemName: "xmark").frame(width: 16, height: 16)
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .buttonBorderShape(.circle)
                 .keyboardShortcut(.cancelAction)
             }
@@ -73,11 +73,11 @@ private struct TextResultView: View {
                             Spacer()
                             if let url = URL(string: code), url.scheme?.hasPrefix("http") == true {
                                 Button("Open") { NSWorkspace.shared.open(url) }
-                                    .buttonStyle(.glass)
+                                    .glassButtonStyle()
                                     .controlSize(.small)
                             }
                             Button("Copy") { Clipboard.copy(code) }
-                                .buttonStyle(.glass)
+                                .glassButtonStyle()
                                 .controlSize(.small)
                         }
                     }
@@ -96,12 +96,12 @@ private struct TextResultView: View {
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
         .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .glassBackground(in: .rect(cornerRadius: 28))
         .padding(20)
         .fixedSize()
     }

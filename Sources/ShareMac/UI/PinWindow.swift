@@ -209,7 +209,7 @@ private struct PinCloseButton: View {
                 .font(.system(size: 11, weight: .bold))
                 .frame(width: 18, height: 18)
         }
-        .buttonStyle(.glass)
+        .glassButtonStyle()
         .buttonBorderShape(.circle)
         .padding(4)
         .help("Close (Esc)")

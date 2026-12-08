@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ShareMac",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "ShareMac", targets: ["ShareMac"])
     ],

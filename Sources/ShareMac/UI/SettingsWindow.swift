@@ -190,10 +190,10 @@ struct ShortcutRecorder: View {
                     .foregroundStyle(recording ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     .frame(minWidth: 96)
             }
-            .buttonStyle(.glass)
+            .glassButtonStyle()
             if shortcut != nil, !recording {
                 Button { shortcut = nil } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.glass)
+                    .glassButtonStyle()
                     .buttonBorderShape(.circle)
                     .controlSize(.small)
                     .help("Clear shortcut")

@@ -40,7 +40,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.title = sourceURL?.lastPathComponent ?? "ShareMac Editor"
         window.isReleasedWhenClosed = false
-        window.setContentSize(hosting.view.fittingSize)
+        window.setContentSize(hosting.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)))
         super.init(window: window)
         window.delegate = self
         canvas.onAction = { [weak self] canvas, action in self?.handle(action, canvas: canvas) }

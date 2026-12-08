@@ -237,7 +237,7 @@ private struct RecordingHUDView: View {
     @ViewState private var pulse = false
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
+        GlassContainer(spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     Circle()
@@ -254,7 +254,7 @@ private struct RecordingHUDView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 38)
-                .glassEffect(.regular, in: .capsule)
+                .glassBackground(in: .capsule)
 
                 Button { recorder.stop() } label: {
                     Label("Stop", systemImage: "stop.fill")
@@ -262,7 +262,7 @@ private struct RecordingHUDView: View {
                         .padding(.horizontal, 6)
                         .frame(height: 26)
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .tint(.red)
                 .help("Stop and save the recording")
 
@@ -271,7 +271,7 @@ private struct RecordingHUDView: View {
                         .font(.body.weight(.semibold))
                         .frame(width: 26, height: 26)
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .buttonBorderShape(.circle)
                 .help("Discard recording")
             }
