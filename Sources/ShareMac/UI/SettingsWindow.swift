@@ -44,6 +44,7 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var updater = Updater.shared
 
     var body: some View {
         Form {
@@ -78,6 +79,15 @@ private struct GeneralSettings: View {
             }
             Section {
                 Toggle("Launch ShareMac at login", isOn: $prefs.launchAtLogin)
+            }
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
+                Toggle("Download and install updates automatically", isOn: $updater.automaticallyInstalls)
+                    .disabled(!updater.automaticallyChecks)
+                LabeledContent("Version \(Updater.currentVersion)") {
+                    Button("Check for Updates…") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheckForUpdates)
+                }
             }
         }
         .formStyle(.grouped)

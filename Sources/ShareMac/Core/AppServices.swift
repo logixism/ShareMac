@@ -10,6 +10,7 @@ final class AppServices: ObservableObject {
 
     func start() {
         registerHotkeys()
+        Updater.shared.start()
         if !ScreenCapture.hasPermission { _ = CGRequestScreenCaptureAccess() }
     }
 

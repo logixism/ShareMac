@@ -36,5 +36,11 @@
     <string>ShareMac needs screen recording access to take screenshots and record your screen.</string>
     <key>NSHumanReadableCopyright</key>
     <string>ShareMac — a macOS take on ShareX.</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/logixism/ShareMac/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>bzXJjpuEWG3bqui+aD7OCEnMloUTsiVmB1zQestOnmg=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
 </dict>
 </plist>

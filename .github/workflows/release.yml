@@ -12,19 +12,54 @@ jobs:
     runs-on: macos-26
     env:
       TAG: ${{ github.event.release.tag_name }}
+      SIGN_IDENTITY: ShareMac Release Signing
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build ShareMac.app
+      - name: Import signing certificate
+        # A self-signed certificate (no Apple Developer ID) that stays the same across releases,
+        # so macOS keeps the Screen Recording permission after an update.
         env:
-          # No certificate on the runner: sign ad-hoc instead of creating a throwaway local identity.
-          SIGN_IDENTITY: "-"
+          SIGNING_CERT_P12: ${{ secrets.SIGNING_CERT_P12 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$SIGNING_CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$SIGNING_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+      - name: Build ShareMac.app
         run: VERSION="$TAG" ./scripts/build-app.sh
 
       - name: Zip
-        run: ditto -c -k --keepParent build/ShareMac.app "ShareMac-$TAG.zip"
+        run: |
+          mkdir dist
+          ditto -c -k --keepParent build/ShareMac.app "dist/ShareMac-$TAG.zip"
+
+      - name: Generate Sparkle appcast
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          RELEASE_NOTES: ${{ github.event.release.body }}
+        run: |
+          # generate_appcast embeds dist/<archive name>.html as the update's release notes.
+          gh api markdown -f text="$RELEASE_NOTES" -f mode=gfm -f context="$GITHUB_REPOSITORY" > "dist/ShareMac-$TAG.html"
+          echo "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" \
+            --full-release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases" \
+            --link "https://github.com/$GITHUB_REPOSITORY" \
+            --embed-release-notes \
+            -o dist/appcast.xml \
+            dist
 
       - name: Attach to release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "ShareMac-$TAG.zip" --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "dist/ShareMac-$TAG.zip" dist/appcast.xml --clobber --repo "$GITHUB_REPOSITORY"

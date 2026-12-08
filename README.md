@@ -17,7 +17,7 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 - **Pin to screen.** Floating, always-on-top images. Scroll or pinch to zoom, ⌥-scroll to change opacity, drag to move, double-click or Esc to close, right-click for more.
 - **After-capture tasks** (ShareX style): copy to clipboard, save to a folder (PNG/JPEG/HEIC), play a sound, and show a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, or show the file in Finder.
 - **History** window with thumbnails, search, filters and quick actions. **Editor** for annotating any image file.
-- Global shortcuts you can change, delayed capture (3/5/10 s), and launch at login.
+- Global shortcuts you can change, delayed capture (3/5/10 s), launch at login, and automatic updates from GitHub releases.
 
 ## Default shortcuts
 
@@ -34,7 +34,9 @@ While annotating: `V R E L A P H T N S X B` switch tools, ↩ or double-click = 
 
 ## Download
 
-Every GitHub release has a `ShareMac-<tag>.zip` built by `.github/workflows/release.yml` (Apple silicon, macOS 15+). The build is ad-hoc signed and not notarized, so macOS blocks the first launch: unzip, move `ShareMac.app` to `/Applications`, then run `xattr -dr com.apple.quarantine /Applications/ShareMac.app`, or allow it under System Settings › Privacy & Security › Open Anyway.
+Every GitHub release has a `ShareMac-<tag>.zip` built by `.github/workflows/release.yml` (Apple silicon, macOS 15+). The build is signed with a self-signed certificate and not notarized, so macOS blocks the first launch: unzip, move `ShareMac.app` to `/Applications`, then run `xattr -dr com.apple.quarantine /Applications/ShareMac.app`, or allow it under System Settings › Privacy & Security › Open Anyway.
+
+After that, ShareMac updates itself with [Sparkle](https://sparkle-project.org): it checks the latest release's `appcast.xml` once a day, and **Check for Updates…** in Settings › General checks right away. Every release is signed with the same certificate, so the Screen Recording permission stays after an update.
 
 ## Build
 

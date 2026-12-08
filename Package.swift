@@ -7,9 +7,15 @@ let package = Package(
     products: [
         .executable(name: "ShareMac", targets: ["ShareMac"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
+    ],
     targets: [
         .executableTarget(
             name: "ShareMac",
+            dependencies: [
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
             path: "Sources/ShareMac",
             swiftSettings: [
                 .swiftLanguageMode(.v5)
@@ -20,6 +26,8 @@ let package = Package(
                 .linkedFramework("Vision"),
                 .linkedFramework("QuickLookThumbnailing"),
                 .linkedFramework("ServiceManagement"),
+                // scripts/build-app.sh embeds Sparkle.framework in Contents/Frameworks.
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
             ]
         )
     ]
