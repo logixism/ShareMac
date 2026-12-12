@@ -280,6 +280,10 @@ enum AnnotationRenderer {
         let headLength = min(max(14, width * 4.5), length * 0.9)
         let spread: CGFloat = .pi / 7
         let base = CGPoint(x: e.x - cos(angle) * headLength * 0.85, y: e.y - sin(angle) * headLength * 0.85)
+        // Shaft and head (fill + stroke) are separate draws; composite them as one layer so the
+        // shadow is cast once by the whole arrow instead of each part shadowing onto the others.
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        defer { ctx.endTransparencyLayer() }
         ctx.move(to: s)
         ctx.addLine(to: base)
         ctx.strokePath()
