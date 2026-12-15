@@ -91,6 +91,16 @@ final class AnnotatorModel: ObservableObject {
     /// The tool the fill toggle applies to: the selected annotation's, else the active one.
     var fillTarget: AnnotationTool { selected?.tool ?? tool }
 
+    /// Remembered fill state for new shapes of `tool`.
+    func prefersFill(_ tool: AnnotationTool) -> Bool { tool.usesFill && Self.storedFill(for: tool) }
+
+    /// Makes `tool` current and flips its remembered fill (double-click on its toolbar icon).
+    func toggleFill(of tool: AnnotationTool) {
+        guard tool.usesFill else { return }
+        self.tool = tool
+        filled.toggle()
+    }
+
     var nextCounterNumber: Int { (annotations.filter { $0.tool == .counter }.map(\.number).max() ?? 0) + 1 }
 
     func add(_ a: Annotation) {

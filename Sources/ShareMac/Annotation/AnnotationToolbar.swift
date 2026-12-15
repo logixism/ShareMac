@@ -25,15 +25,36 @@ struct AnnotationToolbar: View {
     private var toolsGroup: some View {
         HStack(spacing: 2) {
             ForEach(AnnotationTool.allCases) { tool in
-                ToolbarIconButton(symbol: tool.symbol,
-                                  help: "\(tool.title) (\(String(tool.key).uppercased()))",
-                                  isSelected: model.tool == tool) {
-                    model.tool = tool
+                ToolbarIconButton(icon: icon(for: tool), help: help(for: tool), isSelected: model.tool == tool) {
+                    // The second click of a double-click lands here with clickCount 2; the first already picked the tool.
+                    if tool.usesFill, NSApp.currentEvent?.clickCount == 2 { model.toggleFill(of: tool) } else { model.tool = tool }
                 }
             }
         }
         .padding(5)
         .glassBackground(in: .capsule, interactive: true)
+    }
+
+    /// Fill-capable tools show their remembered fill state in the icon.
+    private func icon(for tool: AnnotationTool) -> Image {
+        let filled = model.prefersFill(tool)
+        return switch tool {
+        case .rectangle: Image(systemName: filled ? "rectangle.fill" : "rectangle")
+        case .ellipse: Image(systemName: filled ? "circle.fill" : "circle")
+        case .text: Image(systemName: filled ? "a.square.fill" : "a.square")
+        case .arrow: Image(nsImage: filled ? ArrowIcon.solid : ArrowIcon.open)
+        default: Image(systemName: tool.symbol)
+        }
+    }
+
+    private func help(for tool: AnnotationTool) -> String {
+        let base = "\(tool.title) (\(String(tool.key).uppercased()))"
+        return switch tool {
+        case .rectangle, .ellipse: "\(base) · double-click or F to fill"
+        case .arrow: "\(base) · double-click or F for a solid/open head"
+        case .text: "\(base) · double-click or F for a background"
+        default: base
+        }
     }
 
     private var historyGroup: some View {
@@ -62,9 +83,6 @@ struct AnnotationToolbar: View {
                 .controlSize(.small)
                 .frame(width: 90)
                 .help("Size: \(Int(model.size))")
-            ToolbarIconButton(symbol: model.filled ? "square.fill" : "square",
-                              help: "Fill Shapes & Text Background",
-                              isSelected: model.filled) { model.filled.toggle() }
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 10)
@@ -99,16 +117,27 @@ struct AnnotationToolbar: View {
 }
 
 struct ToolbarIconButton: View {
-    let symbol: String
+    let icon: Image
     let help: String
     var isSelected = false
     let action: () -> Void
     @ViewState private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
+    init(icon: Image, help: String, isSelected: Bool = false, action: @escaping () -> Void) {
+        self.icon = icon
+        self.help = help
+        self.isSelected = isSelected
+        self.action = action
+    }
+
+    init(symbol: String, help: String, isSelected: Bool = false, action: @escaping () -> Void) {
+        self.init(icon: Image(systemName: symbol), help: help, isSelected: isSelected, action: action)
+    }
+
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            icon
                 .font(.system(size: 14, weight: .medium))
                 .frame(width: 30, height: 30)
                 .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -147,5 +176,29 @@ private struct ColorSwatch: View {
         .buttonStyle(.plain)
         .focusable(false)
         .help(color.hexString)
+    }
+}
+
+/// Arrow tool icons drawn by the annotation renderer itself, so they match the arrow on the canvas.
+@MainActor
+private enum ArrowIcon {
+    static let solid = make(filled: true)
+    static let open = make(filled: false)
+
+    private static func make(filled: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            // Draw at 2.5× so the head proportions match a real arrow, then scale down to icon size.
+            ctx.scaleBy(x: 0.4, y: 0.4)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.setLineWidth(4)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            AnnotationRenderer.drawArrow(from: CGPoint(x: 6, y: 34), to: CGPoint(x: 34, y: 6), width: 4, filled: filled, in: ctx)
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 }
