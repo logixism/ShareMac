@@ -169,7 +169,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 model.add(Annotation(tool: .counter, start: p, end: p, color: model.color, size: model.size,
                                      number: model.nextCounterNumber))
             default:
-                draft = Annotation(tool: model.tool, start: p, end: p, points: [p], color: model.color, size: model.size,
+                // The smart eraser paints with the screenshot's color under the first click (ShareX behavior).
+                let ink = model.tool.samplesColor ? color(at: p) : model.color
+                draft = Annotation(tool: model.tool, start: p, end: p, points: [p], color: ink, size: model.size,
                                    filled: model.filled && model.tool.usesFill)
                 drag = .draw
             }
@@ -230,7 +232,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             if var d = draft, d.isMeaningful {
                 if d.tool.isEffect { refreshEffect(&d) }
                 model.add(d)
-                if d.tool == .spotlight || d.tool.isEffect || d.tool == .rectangle || d.tool == .ellipse { NSCursor.crosshair.set() }
+                if d.tool == .spotlight || d.tool.editsImage || d.tool == .rectangle || d.tool == .ellipse { NSCursor.crosshair.set() }
             }
             draft = nil
         case .moveAnnotation(let id, _):

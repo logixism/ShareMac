@@ -25,7 +25,7 @@ final class AnnotatorModel: ObservableObject {
     @Published var color: NSColor {
         didSet {
             UserDefaults.standard.set(Self.palette.firstIndex(of: color) ?? 0, forKey: "annotator.color")
-            updateSelected { $0.color = color }
+            updateSelected { if !$0.tool.samplesColor { $0.color = color } }
         }
     }
     @Published var size: CGFloat {
@@ -44,7 +44,7 @@ final class AnnotatorModel: ObservableObject {
             guard let a = selected else { return }
             // Reflect the selected shape's style in the toolbar without recording an undo step.
             suppressStyleUpdates = true
-            if color != a.color { color = a.color }
+            if !a.tool.samplesColor, color != a.color { color = a.color }
             if size != a.size { size = a.size }
             if filled != a.filled { filled = a.filled }
             suppressStyleUpdates = false

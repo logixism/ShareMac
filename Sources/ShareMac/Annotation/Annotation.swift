@@ -2,7 +2,7 @@ import AppKit
 import CoreImage
 
 enum AnnotationTool: String, CaseIterable, Identifiable {
-    case select, rectangle, ellipse, line, arrow, pen, highlighter, text, counter, spotlight, pixelate, blur
+    case select, rectangle, ellipse, line, arrow, pen, highlighter, text, counter, spotlight, pixelate, blur, smartEraser
 
     var id: String { rawValue }
 
@@ -20,6 +20,7 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .spotlight: "Spotlight"
         case .pixelate: "Pixelate"
         case .blur: "Blur"
+        case .smartEraser: "Smart Eraser"
         }
     }
 
@@ -37,6 +38,7 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .spotlight: "flashlight.on.fill"
         case .pixelate: "square.grid.3x3.fill"
         case .blur: "drop.halffull"
+        case .smartEraser: "eraser"
         }
     }
 
@@ -55,12 +57,17 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .spotlight: "s"
         case .pixelate: "x"
         case .blur: "b"
+        case .smartEraser: "d"
         }
     }
 
     var isEffect: Bool { self == .pixelate || self == .blur }
+    /// Paints over the screenshot itself, so it renders beneath every other annotation.
+    var editsImage: Bool { isEffect || self == .smartEraser }
     var isFreehand: Bool { self == .pen || self == .highlighter }
     var usesFill: Bool { self == .rectangle || self == .ellipse || self == .text }
+    /// Takes its color from the screenshot instead of the palette.
+    var samplesColor: Bool { self == .smartEraser }
 }
 
 /// One shape drawn on a capture. Coordinates are in canvas points with a top-left origin.
@@ -164,7 +171,9 @@ enum AnnotationRenderer {
     /// Draws annotations into a context whose y axis points down (the current NSGraphicsContext must match `ctx`).
     /// `area` bounds spotlight dimming.
     static func draw(_ items: [Annotation], in ctx: CGContext, area: CGRect) {
-        for a in items where a.tool.isEffect { drawEffect(a, in: ctx) }
+        for a in items where a.tool.editsImage {
+            if a.tool.isEffect { drawEffect(a, in: ctx) } else { draw(a, in: ctx) }
+        }
         let spots = items.filter { $0.tool == .spotlight }
         if !spots.isEmpty {
             let path = CGMutablePath()
@@ -176,7 +185,7 @@ enum AnnotationRenderer {
             ctx.fillPath(using: .evenOdd)
             ctx.restoreGState()
         }
-        for a in items where !a.tool.isEffect && a.tool != .spotlight { draw(a, in: ctx) }
+        for a in items where !a.tool.editsImage && a.tool != .spotlight { draw(a, in: ctx) }
     }
 
     private static func drawEffect(_ a: Annotation, in ctx: CGContext) {
@@ -254,6 +263,10 @@ enum AnnotationRenderer {
             let s = "\(a.number)" as NSString
             let size = s.size(withAttributes: attrs)
             s.draw(at: CGPoint(x: a.start.x - size.width / 2, y: a.start.y - size.height / 2), withAttributes: attrs)
+        case .smartEraser:
+            // Hard edges: antialiasing would blend the erased content back in along the border.
+            ctx.setShouldAntialias(false)
+            ctx.fill(a.rect)
         case .select, .spotlight, .pixelate, .blur:
             break
         }

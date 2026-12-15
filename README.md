@@ -5,7 +5,7 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 ## Features
 
 - **Region capture with in-place annotation.** The screen freezes the moment you press the shortcut. Drag a region (or click a window to snap to it, click the desktop or press Space for the whole display). Then annotate right there, on the frozen screen, with a Liquid Glass toolbar next to the selection.
-  - Tools: select/move, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur
+  - Tools: select/move, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur, smart eraser (paints over a region with the color under the first click, like ShareX)
   - 9-color palette, size slider, fill toggle, undo/redo, delete, resize handles for the selection
   - Magnifier loupe with pixel coordinates and color, crosshair, live size label
   - Actions: Done (runs the after-capture tasks), Copy, Save As, Pin to screen, Recognize text
@@ -30,7 +30,7 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 | Capture text (OCR) | ⌥⇧2 |
 | Color picker | ⌥⇧C |
 
-While annotating: `V R E L A P H T N S X B` switch tools, ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles and ellipses square. With the Select tool, double-click a text annotation to edit it.
+While annotating: `V R E L A P H T N S X B D` switch tools, ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles, ellipses and erasers square. With the Select tool, double-click a text annotation to edit it.
 
 ## Download
 
