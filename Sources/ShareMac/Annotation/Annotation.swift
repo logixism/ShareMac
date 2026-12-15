@@ -65,7 +65,8 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
     /// Paints over the screenshot itself, so it renders beneath every other annotation.
     var editsImage: Bool { isEffect || self == .smartEraser }
     var isFreehand: Bool { self == .pen || self == .highlighter }
-    var usesFill: Bool { self == .rectangle || self == .ellipse || self == .text }
+    /// Rectangles/ellipses fill solid, arrows get a solid head, text gets a background.
+    var usesFill: Bool { self == .rectangle || self == .ellipse || self == .arrow || self == .text }
     /// Takes its color from the screenshot instead of the palette.
     var samplesColor: Bool { self == .smartEraser }
 }
@@ -234,7 +235,7 @@ enum AnnotationRenderer {
             ctx.strokePath()
         case .arrow:
             applyShadow(ctx)
-            drawArrow(from: a.start, to: a.end, width: a.strokeWidth, in: ctx)
+            drawArrow(from: a.start, to: a.end, width: a.strokeWidth, filled: a.filled, in: ctx)
         case .pen:
             applyShadow(ctx)
             ctx.addPath(smoothPath(a.points))
@@ -287,11 +288,23 @@ enum AnnotationRenderer {
         (a.text as NSString).draw(at: a.start, withAttributes: a.textAttributes)
     }
 
-    static func drawArrow(from s: CGPoint, to e: CGPoint, width: CGFloat, in ctx: CGContext) {
+    static func drawArrow(from s: CGPoint, to e: CGPoint, width: CGFloat, filled: Bool, in ctx: CGContext) {
         let angle = atan2(e.y - s.y, e.x - s.x)
         let length = s.distance(to: e)
         let headLength = min(max(14, width * 4.5), length * 0.9)
         let spread: CGFloat = .pi / 7
+        let left = CGPoint(x: e.x - cos(angle - spread) * headLength, y: e.y - sin(angle - spread) * headLength)
+        let right = CGPoint(x: e.x - cos(angle + spread) * headLength, y: e.y - sin(angle + spread) * headLength)
+        guard filled else {
+            // Open head: the shaft runs to the tip and the barbs are stroked, all in one path (one shadow).
+            ctx.move(to: s)
+            ctx.addLine(to: e)
+            ctx.move(to: left)
+            ctx.addLine(to: e)
+            ctx.addLine(to: right)
+            ctx.strokePath()
+            return
+        }
         let base = CGPoint(x: e.x - cos(angle) * headLength * 0.85, y: e.y - sin(angle) * headLength * 0.85)
         // Shaft and head (fill + stroke) are separate draws; composite them as one layer so the
         // shadow is cast once by the whole arrow instead of each part shadowing onto the others.
@@ -300,8 +313,6 @@ enum AnnotationRenderer {
         ctx.move(to: s)
         ctx.addLine(to: base)
         ctx.strokePath()
-        let left = CGPoint(x: e.x - cos(angle - spread) * headLength, y: e.y - sin(angle - spread) * headLength)
-        let right = CGPoint(x: e.x - cos(angle + spread) * headLength, y: e.y - sin(angle + spread) * headLength)
         ctx.move(to: e)
         ctx.addLine(to: left)
         ctx.addLine(to: right)

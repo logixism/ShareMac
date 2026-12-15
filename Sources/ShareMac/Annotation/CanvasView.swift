@@ -336,6 +336,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         default:
             break
         }
+        if phase == .annotating, mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "f" {
+            if model.fillTarget.usesFill { model.filled.toggle() }
+            return
+        }
         if phase == .annotating, mods.isEmpty, let c = event.charactersIgnoringModifiers?.lowercased().first,
            let tool = AnnotationTool.allCases.first(where: { $0.key == c }) {
             model.tool = tool

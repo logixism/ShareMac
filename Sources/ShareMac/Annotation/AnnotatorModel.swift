@@ -20,6 +20,7 @@ final class AnnotatorModel: ObservableObject {
         didSet {
             UserDefaults.standard.set(tool.rawValue, forKey: "annotator.tool")
             if tool != .select { selectedID = nil }
+            if tool.usesFill { filled = Self.storedFill(for: tool) }
         }
     }
     @Published var color: NSColor {
@@ -34,8 +35,12 @@ final class AnnotatorModel: ObservableObject {
             updateSelected { $0.size = size }
         }
     }
+    /// Fill state of the current tool (remembered per tool) or of the selected annotation.
     @Published var filled: Bool {
-        didSet { updateSelected { if $0.tool.usesFill { $0.filled = filled } } }
+        didSet {
+            if tool.usesFill { UserDefaults.standard.set(filled, forKey: Self.fillKey(tool)) }
+            updateSelected { if $0.tool.usesFill { $0.filled = filled } }
+        }
     }
 
     @Published private(set) var annotations: [Annotation] = []
@@ -65,15 +70,26 @@ final class AnnotatorModel: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        tool = AnnotationTool(rawValue: d.string(forKey: "annotator.tool") ?? "") ?? .arrow
+        let initialTool = AnnotationTool(rawValue: d.string(forKey: "annotator.tool") ?? "") ?? .arrow
+        tool = initialTool
         let colorIndex = d.object(forKey: "annotator.color") as? Int ?? 0
         color = Self.palette[min(max(0, colorIndex), Self.palette.count - 1)]
         let storedSize = d.double(forKey: "annotator.size")
         size = storedSize > 0 ? CGFloat(storedSize) : 4
-        filled = false
+        filled = initialTool.usesFill ? Self.storedFill(for: initialTool) : false
+    }
+
+    private static func fillKey(_ tool: AnnotationTool) -> String { "annotator.filled.\(tool.rawValue)" }
+
+    /// Arrows default to a solid head; shapes and text default to outline / no background.
+    private static func storedFill(for tool: AnnotationTool) -> Bool {
+        UserDefaults.standard.object(forKey: fillKey(tool)) as? Bool ?? (tool == .arrow)
     }
 
     var selected: Annotation? { annotations.first { $0.id == selectedID } }
+
+    /// The tool the fill toggle applies to: the selected annotation's, else the active one.
+    var fillTarget: AnnotationTool { selected?.tool ?? tool }
 
     var nextCounterNumber: Int { (annotations.filter { $0.tool == .counter }.map(\.number).max() ?? 0) + 1 }
 
