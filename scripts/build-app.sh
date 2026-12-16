@@ -28,13 +28,8 @@ if [[ -n "$VERSION" ]]; then
         -c "Set :CFBundleVersion ${VERSION#v}" "$APP/Contents/Info.plist"
 fi
 
-ICONSET="build/AppIcon.iconset"
-if [[ ! -f build/AppIcon.icns ]]; then
-    rm -rf "$ICONSET"
-    swift scripts/make-icon.swift "$ICONSET"
-    iconutil -c icns "$ICONSET" -o build/AppIcon.icns
-fi
-cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Rendered from Resources/AppIcon.icon by scripts/make-icon.swift.
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then
     LOCAL_IDENTITY="ShareMac Local Signing"

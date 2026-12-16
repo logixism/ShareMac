@@ -53,3 +53,5 @@ open build/ShareMac.app
 ShareMac runs in the menu bar. The first capture asks for **Screen & System Audio Recording** permission (System Settings › Privacy & Security).
 
 On first run, the build script creates a self-signed certificate called "ShareMac Local Signing" in your login keychain and signs every build with it. Because the app's identity stays the same, macOS keeps the permission and the login item across rebuilds. The certificate only works on your Mac. To share ShareMac with other people, build with an Apple Developer ID certificate: `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build-app.sh`, then notarize the app.
+
+The app icon's source is `Resources/AppIcon.icon`, an Icon Composer document with SVG layers. After you edit it, run `swift scripts/make-icon.swift` to render `Resources/AppIcon.icns` (this needs Icon Composer for `ictool`), and commit both.
