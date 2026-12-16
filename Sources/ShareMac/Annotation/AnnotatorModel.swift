@@ -49,6 +49,8 @@ final class AnnotatorModel: ObservableObject {
             updateSelected { if $0.tool == .text { $0.textStyle = textStyle } }
         }
     }
+    /// True while the size slider is being dragged (and briefly after), so the canvas previews the size.
+    @Published private(set) var isPreviewingSize = false
 
     @Published private(set) var annotations: [Annotation] = []
     @Published var selectedID: UUID? {
@@ -75,6 +77,7 @@ final class AnnotatorModel: ObservableObject {
     private var redoStack: [[Annotation]] = [] { didSet { canRedo = !redoStack.isEmpty } }
     private var suppressStyleUpdates = false
     private var lastStyleEdit: (id: UUID, date: Date)?
+    private var sizePreviewHide: Task<Void, Never>?
 
     init() {
         let d = UserDefaults.standard
@@ -108,6 +111,20 @@ final class AnnotatorModel: ObservableObject {
         guard tool.usesFill else { return }
         self.tool = tool
         filled.toggle()
+    }
+
+    /// Called by the size slider when a drag starts or ends; the preview lingers a moment so a single click shows it.
+    func setSizeEditing(_ editing: Bool) {
+        sizePreviewHide?.cancel()
+        if editing {
+            isPreviewingSize = true
+            return
+        }
+        sizePreviewHide = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            self?.isPreviewingSize = false
+        }
     }
 
     var nextCounterNumber: Int { (annotations.filter { $0.tool == .counter }.map(\.number).max() ?? 0) + 1 }

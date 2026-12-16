@@ -83,7 +83,7 @@ struct AnnotationToolbar: View {
             Image(systemName: "lineweight")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
-            Slider(value: $model.size, in: 1...20)
+            Slider(value: $model.size, in: 1...20, onEditingChanged: { model.setSizeEditing($0) })
                 .controlSize(.small)
                 .frame(width: 90)
                 .help("Size: \(Int(model.size))")

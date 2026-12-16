@@ -686,6 +686,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             ctx.clip(to: selection)
             var items = model.annotations
             if let draft { items.append(draft) }
+            if model.isPreviewingSize, let preview = sizePreview() { items.append(preview) }
             AnnotationRenderer.draw(items, in: ctx, area: selection)
             ctx.restoreGState()
             if let selected = model.selected {
@@ -736,6 +737,35 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             if prefs.showCrosshair { drawCrosshair(at: m, in: ctx) }
             if prefs.showMagnifier || purpose == .colorPicker { drawLoupe(at: m, in: ctx) }
         }
+    }
+
+    /// What the current size produces, centered in the selection, for the tool the size applies to.
+    /// Drawn only on screen while the size slider is in use; never part of the output.
+    private func sizePreview() -> Annotation? {
+        let tool = model.selected?.tool ?? model.tool
+        let c = CGPoint(x: selection.midX, y: selection.midY)
+        var a = Annotation(tool: tool, start: c, end: c, points: [c], color: model.color, size: model.size,
+                           filled: model.filled && tool.usesFill, textStyle: model.textStyle)
+        switch tool {
+        case .rectangle, .ellipse, .line, .arrow, .pen:
+            a.tool = .pen  // a single-point stroke: a round dot exactly as wide as the line
+        case .highlighter:
+            break  // a single-point stroke: one square of the marker's width
+        case .text:
+            a.text = "Aa"
+            let s = a.textSize
+            a.start = CGPoint(x: c.x - s.width / 2, y: c.y - s.height / 2)
+        case .counter:
+            a.number = model.selected?.number ?? model.nextCounterNumber
+        case .pixelate, .blur:
+            let half = min(120, selection.width, selection.height) / 2
+            a.start = CGPoint(x: c.x - half, y: c.y - half)
+            a.end = CGPoint(x: c.x + half, y: c.y + half)
+            refreshEffect(&a)
+        case .select, .spotlight, .smartEraser, .cursor:
+            return nil  // size has no visible effect
+        }
+        return a
     }
 
     private func drawCrosshair(at m: CGPoint, in ctx: CGContext) {
