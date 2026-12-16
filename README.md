@@ -37,7 +37,7 @@ While annotating: `V R E L A P H T N S X B D M` switch tools, F toggles fill (fo
 
 ## Download
 
-Every GitHub release has a `ShareMac-<tag>.zip` built by `.github/workflows/release.yml` (Apple silicon, macOS 15+). The build is signed with a self-signed certificate and not notarized, so macOS blocks the first launch: unzip, move `ShareMac.app` to `/Applications`, then run `xattr -dr com.apple.quarantine /Applications/ShareMac.app`, or allow it under System Settings › Privacy & Security › Open Anyway.
+Every GitHub release has a `ShareMac-<tag>.dmg` and a `ShareMac-<tag>.zip`, built by `.github/workflows/release.yml` (Apple silicon, macOS 15+). The build is signed with a self-signed certificate and not notarized, so macOS blocks the first launch: open the disk image (or unzip) and drag `ShareMac.app` to `/Applications`, then run `xattr -dr com.apple.quarantine /Applications/ShareMac.app`, or allow it under System Settings › Privacy & Security › Open Anyway.
 
 After that, ShareMac updates itself with [Sparkle](https://sparkle-project.org): it checks the latest release's `appcast.xml` once a day, and **Check for Updates…** in Settings › General checks right away. Every release is signed with the same certificate, so the Screen Recording permission stays after an update.
 
@@ -48,6 +48,7 @@ Requires macOS 15+ and Swift 6 (the Command Line Tools are enough, Xcode isn't n
 ```sh
 ./scripts/build-app.sh             # → build/ShareMac.app
 open build/ShareMac.app
+./scripts/make-dmg.sh              # optional: → build/ShareMac.dmg
 ```
 
 ShareMac runs in the menu bar. The first capture asks for **Screen & System Audio Recording** permission (System Settings › Privacy & Security).
