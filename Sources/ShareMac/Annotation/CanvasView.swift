@@ -587,8 +587,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func showToolbar() {
         guard purpose != .editor else { return }
         if toolbarHost == nil {
-            // The toolbar grows when text options appear; keep it positioned around the selection.
-            let host = NSHostingView(rootView: AnnotationToolbar(model: model, onResize: { [weak self] in self?.layoutToolbar() }))
+            // The toolbar grows when text options appear; keep it positioned around the selection. SwiftUI reports the
+            // change from inside the hosting view's layout pass, where `fittingSize` is still stale (zero at first);
+            // resizing the host there leaves it misplaced or zero-sized, so clicks fall through. Re-layout afterwards.
+            let host = NSHostingView(rootView: AnnotationToolbar(model: model, onResize: { [weak self] in
+                DispatchQueue.main.async { self?.layoutToolbar() }
+            }))
             addSubview(host)
             toolbarHost = host
         }
