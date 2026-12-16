@@ -61,7 +61,7 @@ final class AppServices: ObservableObject {
             guard ensurePermission() else { return }
             do {
                 guard let display = try await ScreenCapture.freezeDisplays(only: NSScreen.withMouse).first else { return }
-                AfterCapture.process(display.image, scale: display.pixelScale)
+                AfterCapture.process(display.image(includingCursor: Preferences.shared.showCursor), scale: display.pixelScale)
             } catch {
                 report(error)
             }
@@ -110,7 +110,8 @@ final class AppServices: ObservableObject {
                         if let windowID {
                             let (image, scale) = try await ScreenCapture.captureWindow(windowID)
                             AfterCapture.process(image, scale: scale)
-                        } else if let image = display.image.cropped(toPoints: rect, scale: display.pixelScale) {
+                        } else if let image = display.image(includingCursor: Preferences.shared.showCursor)
+                            .cropped(toPoints: rect, scale: display.pixelScale) {
                             AfterCapture.process(image, scale: display.pixelScale)
                         }
                     } catch {

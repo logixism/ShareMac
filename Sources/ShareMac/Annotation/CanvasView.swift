@@ -27,6 +27,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     let purpose: Purpose
     let model = AnnotatorModel()
     var windowTargets: [WindowTarget] = []
+    /// The pointer captured with the frozen image, and its hot spot on this display (if it was here).
+    var capturedCursor: CursorSnapshot?
+    var cursorLocation: CGPoint?
     private(set) var phase: Phase
     private(set) var selection: CGRect = .zero
 
@@ -169,6 +172,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             case .counter:
                 model.add(Annotation(tool: .counter, start: p, end: p, color: model.color, size: model.size,
                                      number: model.nextCounterNumber))
+            case .cursor:
+                if let a = model.annotations.last(where: { $0.tool == .cursor && $0.hitTest(p) }) {
+                    model.selectedID = a.id
+                    drag = .moveAnnotation(a.id, p)
+                } else if let pointer = capturedCursor ?? CursorSnapshot(.arrow, scale: pixelScale) {
+                    let a = Annotation(tool: .cursor, start: p, end: p, color: model.color, size: model.size, cursor: pointer)
+                    model.add(a)
+                    model.selectedID = a.id  // so ⌫ removes it right away
+                }
             default:
                 // The smart eraser paints with the screenshot's color under the first click (ShareX behavior).
                 let ink = model.tool.samplesColor ? color(at: p) : model.color
@@ -259,8 +271,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 trigger(.cancel)
             }
         case .annotating:
-            // Like ShareX: right-click drops the region so a new one can be drawn.
-            guard purpose == .region, model.annotations.isEmpty else { return }
+            // Like ShareX: right-click drops the region so a new one can be drawn. Only the pointer may be lost.
+            guard purpose == .region, model.annotations.allSatisfy({ $0.tool == .cursor }) else { return }
+            model.reset()
             phase = .selecting
             selection = .zero
             toolbarHost?.removeFromSuperview()
@@ -276,6 +289,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         hoverTarget = nil
         if purpose == .region {
             phase = .annotating
+            if prefs.showCursor, let capturedCursor, let cursorLocation,
+               capturedCursor.frame(at: cursorLocation).intersects(r) {
+                model.seed(Annotation(tool: .cursor, start: cursorLocation, end: cursorLocation, color: model.color,
+                                      size: model.size, cursor: capturedCursor))
+            }
             showToolbar()
             onAnnotationStarted?(self)
             window?.makeFirstResponder(self)
@@ -623,6 +641,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             else { NSCursor.arrow.set() }
         case .text:
             NSCursor.iBeam.set()
+        case .cursor:
+            if case .moveAnnotation = drag { NSCursor.closedHand.set() }
+            else if model.annotations.contains(where: { $0.tool == .cursor && $0.hitTest(m) }) { NSCursor.openHand.set() }
+            else { NSCursor.crosshair.set() }
         default:
             NSCursor.crosshair.set()
         }

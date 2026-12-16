@@ -62,6 +62,8 @@ final class OverlaySession {
             container.addSubview(FrozenImageView(frame: local, image: display.image))
             let canvas = CanvasView(frame: local, image: display.image, purpose: purpose)
             canvas.autoresizingMask = [.width, .height]
+            canvas.capturedCursor = display.cursor
+            canvas.cursorLocation = display.cursorLocation
             canvas.windowTargets = windowInfos.compactMap { info in
                 let r = ScreenGeometry.local(info.frame, in: display.screen).intersection(local)
                 return r.width > 20 && r.height > 20 ? CanvasView.WindowTarget(id: info.id, rect: r) : nil

@@ -111,7 +111,10 @@ private struct CaptureSettings: View {
             Section("Region capture") {
                 Toggle("Show magnifier", isOn: $prefs.showMagnifier)
                 Toggle("Show crosshair", isOn: $prefs.showCrosshair)
-                Toggle("Include mouse pointer", isOn: $prefs.showCursor)
+                Toggle(isOn: $prefs.showCursor) {
+                    Text("Include mouse pointer")
+                    Text("Added as an annotation you can move or delete (M adds one anywhere)")
+                }
             }
             Section("Window capture") {
                 Toggle("Include window shadow", isOn: $prefs.windowShadow)

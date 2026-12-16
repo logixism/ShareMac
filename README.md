@@ -5,10 +5,11 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 ## Features
 
 - **Region capture with in-place annotation.** The screen freezes the moment you press the shortcut. Drag a region (or click a window to snap to it, click the desktop or press Space for the whole display). Then annotate right there, on the frozen screen, with a Liquid Glass toolbar next to the selection.
-  - Tools: select/move, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur, smart eraser (paints over a region with the color under the first click, like ShareX)
+  - Tools: select/move, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur, smart eraser (paints over a region with the color under the first click, like ShareX), mouse pointer
   - 9-color palette, size slider, undo/redo, delete, resize handles for the selection
   - Double-click the rectangle, ellipse, arrow or text tool (or press F) to fill it: solid shapes, solid or open arrowheads, text background. The icon shows the current state, and each tool remembers its own.
   - Text options (shown while the Text tool is active or text is selected): font (standard, rounded, serif, monospaced), outline, shadow
+  - Mouse pointer: with "Include mouse pointer" on, the pointer is an annotation you can drag, nudge or delete; the Mouse Pointer tool (M) places one anywhere, also in the editor
   - Magnifier loupe with pixel coordinates and color, crosshair, live size label
   - Actions: Done (runs the after-capture tasks), Copy, Save As, Pin to screen, Recognize text
 - **Window capture.** Hover to highlight a window, then click it. The window is captured on its own, even the parts covered by other windows, with its shadow if you want it.
@@ -32,7 +33,7 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 | Capture text (OCR) | ⌥⇧2 |
 | Color picker | ⌥⇧C |
 
-While annotating: `V R E L A P H T N S X B D` switch tools, F toggles fill (for the active tool or the selected shape), ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles, ellipses and erasers square. With the Select tool, double-click a text annotation to edit it.
+While annotating: `V R E L A P H T N S X B D M` switch tools, F toggles fill (for the active tool or the selected shape), ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles, ellipses and erasers square. With the Select tool, double-click a text annotation to edit it.
 
 ## Download
 

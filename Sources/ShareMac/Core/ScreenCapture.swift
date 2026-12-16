@@ -1,14 +1,37 @@
 import AppKit
 import ScreenCaptureKit
 
-/// A display frozen at the moment the capture was triggered.
+/// A display frozen at the moment the capture was triggered. The image never contains the mouse pointer;
+/// the pointer is captured separately so annotation can move or remove it.
 struct FrozenDisplay {
     let screen: NSScreen
     let display: SCDisplay
     let image: CGImage
+    /// The pointer as it looked at capture time (same for every display).
+    let cursor: CursorSnapshot?
+    /// The pointer's hot spot in this display's top-left-origin points, if the pointer was on this display.
+    let cursorLocation: CGPoint?
     /// Screen frame in global Cocoa coordinates (origin bottom-left of the primary display).
     var frame: CGRect { screen.frame }
     var pixelScale: CGFloat { CGFloat(image.width) / screen.frame.width }
+
+    /// The frozen image, with the pointer drawn in when `includingCursor` and it was on this display.
+    /// For captures that skip the annotation overlay (where the pointer is an editable annotation instead).
+    func image(includingCursor: Bool) -> CGImage {
+        guard includingCursor, let cursor, let cursorLocation,
+              let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return image }
+        let size = CGSize(width: image.width, height: image.height)
+        ctx.draw(image, in: CGRect(origin: .zero, size: size))
+        // Switch to top-left-origin points, like the annotation canvas.
+        ctx.translateBy(x: 0, y: size.height)
+        ctx.scaleBy(x: pixelScale, y: -pixelScale)
+        ctx.interpolationQuality = .high
+        ctx.drawFlipped(cursor.image, in: cursor.frame(at: cursorLocation))
+        return ctx.makeImage() ?? image
+    }
 }
 
 /// An on-screen window that the region selector can snap to.
@@ -75,11 +98,13 @@ enum ScreenCapture {
         return CGPreflightScreenCaptureAccess()
     }
 
-    /// Captures every display as it looks right now.
+    /// Captures every display as it looks right now, without the pointer, plus the pointer itself.
     @MainActor
     static func freezeDisplays(only screen: NSScreen? = nil) async throws -> [FrozenDisplay] {
+        let mouse = NSEvent.mouseLocation
+        let pointerScale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        let cursor = NSCursor.currentSystem.flatMap { CursorSnapshot($0, scale: pointerScale) }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let showCursor = Preferences.shared.showCursor
         let screens = screen.map { [$0] } ?? NSScreen.screens
         var result: [FrozenDisplay] = []
         for screen in screens {
@@ -89,11 +114,13 @@ enum ScreenCapture {
             let scale = CGFloat(filter.pointPixelScale)
             config.width = Int(filter.contentRect.width * scale)
             config.height = Int(filter.contentRect.height * scale)
-            config.showsCursor = showCursor
+            config.showsCursor = false
             config.captureResolution = .best
             config.colorSpaceName = CGColorSpace.sRGB
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            result.append(FrozenDisplay(screen: screen, display: display, image: image))
+            let location = NSMouseInRect(mouse, screen.frame, false)
+                ? CGPoint(x: mouse.x - screen.frame.minX, y: screen.frame.maxY - mouse.y) : nil
+            result.append(FrozenDisplay(screen: screen, display: display, image: image, cursor: cursor, cursorLocation: location))
         }
         if result.isEmpty { throw CaptureError.noDisplay }
         return result

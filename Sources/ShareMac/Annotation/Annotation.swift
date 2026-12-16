@@ -2,7 +2,7 @@ import AppKit
 import CoreImage
 
 enum AnnotationTool: String, CaseIterable, Identifiable {
-    case select, rectangle, ellipse, line, arrow, pen, highlighter, text, counter, spotlight, pixelate, blur, smartEraser
+    case select, rectangle, ellipse, line, arrow, pen, highlighter, text, counter, spotlight, pixelate, blur, smartEraser, cursor
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .pixelate: "Pixelate"
         case .blur: "Blur"
         case .smartEraser: "Smart Eraser"
+        case .cursor: "Mouse Pointer"
         }
     }
 
@@ -39,6 +40,7 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .pixelate: "square.grid.3x3.fill"
         case .blur: "drop.halffull"
         case .smartEraser: "eraser"
+        case .cursor: "cursorarrow.rays"
         }
     }
 
@@ -58,6 +60,7 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
         case .pixelate: "x"
         case .blur: "b"
         case .smartEraser: "d"
+        case .cursor: "m"
         }
     }
 
@@ -69,6 +72,8 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
     var usesFill: Bool { self == .rectangle || self == .ellipse || self == .arrow || self == .text }
     /// Takes its color from the screenshot instead of the palette.
     var samplesColor: Bool { self == .smartEraser }
+    /// Drawn in the palette color (the eraser samples the screenshot, the pointer is an image).
+    var usesPalette: Bool { self != .smartEraser && self != .cursor }
 }
 
 /// Styling of text annotations, remembered between captures.
@@ -102,6 +107,39 @@ struct TextStyle: Codable, Equatable {
     var shadow = true
 }
 
+/// The mouse pointer's look, captured as an image so it can be placed, moved or removed while annotating.
+struct CursorSnapshot {
+    let image: CGImage
+    /// Size and hot spot in points; the hot spot is measured from the top-left corner.
+    let size: CGSize
+    let hotSpot: CGPoint
+
+    /// Renders `cursor` at `scale` pixels per point.
+    init?(_ cursor: NSCursor, scale: CGFloat) {
+        let size = cursor.image.size
+        let width = Int((size.width * scale).rounded(.up)), height = Int((size.height * scale).rounded(.up))
+        guard width > 0, height > 0,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        cursor.image.draw(in: CGRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = ctx.makeImage() else { return nil }
+        self.image = image
+        self.size = size
+        hotSpot = cursor.hotSpot
+    }
+
+    /// Where the image goes when the pointer's hot spot is at `p`.
+    func frame(at p: CGPoint) -> CGRect {
+        CGRect(x: p.x - hotSpot.x, y: p.y - hotSpot.y, width: size.width, height: size.height)
+    }
+}
+
 /// One shape drawn on a capture. Coordinates are in canvas points with a top-left origin.
 struct Annotation: Identifiable {
     let id = UUID()
@@ -117,6 +155,8 @@ struct Annotation: Identifiable {
     var number = 0
     /// Pre-rendered pixelate/blur result for `rect`.
     var effectImage: CGImage?
+    /// The pointer image of a `.cursor` annotation, whose hot spot sits at `start`.
+    var cursor: CursorSnapshot?
 
     var rect: CGRect {
         CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
@@ -156,6 +196,8 @@ struct Annotation: Identifiable {
             return CGRect(x: start.x - counterRadius, y: start.y - counterRadius, width: counterRadius * 2, height: counterRadius * 2)
         case .line, .arrow:
             return rect.insetBy(dx: -strokeWidth * 3, dy: -strokeWidth * 3)
+        case .cursor:
+            return cursor?.frame(at: start) ?? .zero
         default:
             return rect
         }
@@ -191,7 +233,7 @@ struct Annotation: Identifiable {
         switch tool {
         case .pen, .highlighter: return points.count > 1
         case .text: return !text.isEmpty
-        case .counter: return true
+        case .counter, .cursor: return true
         case .line, .arrow: return start.distance(to: end) > 3
         default: return rect.width > 3 && rect.height > 3
         }
@@ -222,7 +264,9 @@ enum AnnotationRenderer {
             ctx.fillPath(using: .evenOdd)
             ctx.restoreGState()
         }
-        for a in items where !a.tool.editsImage && a.tool != .spotlight { draw(a, in: ctx) }
+        for a in items where !a.tool.editsImage && a.tool != .spotlight && a.tool != .cursor { draw(a, in: ctx) }
+        // The pointer sits on top of everything, as it did on screen.
+        for a in items where a.tool == .cursor { draw(a, in: ctx) }
     }
 
     private static func drawEffect(_ a: Annotation, in ctx: CGContext) {
@@ -304,6 +348,10 @@ enum AnnotationRenderer {
             // Hard edges: antialiasing would blend the erased content back in along the border.
             ctx.setShouldAntialias(false)
             ctx.fill(a.rect)
+        case .cursor:
+            guard let c = a.cursor else { break }
+            ctx.interpolationQuality = .high
+            ctx.drawFlipped(c.image, in: c.frame(at: a.start))
         case .select, .spotlight, .pixelate, .blur:
             break
         }
