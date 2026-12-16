@@ -8,6 +8,7 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
   - Tools: select/move, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur, smart eraser (paints over a region with the color under the first click, like ShareX)
   - 9-color palette, size slider, undo/redo, delete, resize handles for the selection
   - Double-click the rectangle, ellipse, arrow or text tool (or press F) to fill it: solid shapes, solid or open arrowheads, text background. The icon shows the current state, and each tool remembers its own.
+  - Text options (shown while the Text tool is active or text is selected): font (standard, rounded, serif, monospaced), outline, shadow
   - Magnifier loupe with pixel coordinates and color, crosshair, live size label
   - Actions: Done (runs the after-capture tasks), Copy, Save As, Pin to screen, Recognize text
 - **Window capture.** Hover to highlight a window, then click it. The window is captured on its own, even the parts covered by other windows, with its shadow if you want it.

@@ -42,6 +42,13 @@ final class AnnotatorModel: ObservableObject {
             updateSelected { if $0.tool.usesFill { $0.filled = filled } }
         }
     }
+    /// Text styling for new text, or of the selected text annotation.
+    @Published var textStyle: TextStyle {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(textStyle), forKey: "annotator.textStyle")
+            updateSelected { if $0.tool == .text { $0.textStyle = textStyle } }
+        }
+    }
 
     @Published private(set) var annotations: [Annotation] = []
     @Published var selectedID: UUID? {
@@ -52,6 +59,7 @@ final class AnnotatorModel: ObservableObject {
             if !a.tool.samplesColor, color != a.color { color = a.color }
             if size != a.size { size = a.size }
             if filled != a.filled { filled = a.filled }
+            if a.tool == .text, textStyle != a.textStyle { textStyle = a.textStyle }
             suppressStyleUpdates = false
         }
     }
@@ -77,6 +85,7 @@ final class AnnotatorModel: ObservableObject {
         let storedSize = d.double(forKey: "annotator.size")
         size = storedSize > 0 ? CGFloat(storedSize) : 4
         filled = initialTool.usesFill ? Self.storedFill(for: initialTool) : false
+        textStyle = d.data(forKey: "annotator.textStyle").flatMap { try? JSONDecoder().decode(TextStyle.self, from: $0) } ?? TextStyle()
     }
 
     private static func fillKey(_ tool: AnnotationTool) -> String { "annotator.filled.\(tool.rawValue)" }
@@ -88,7 +97,7 @@ final class AnnotatorModel: ObservableObject {
 
     var selected: Annotation? { annotations.first { $0.id == selectedID } }
 
-    /// The tool the fill toggle applies to: the selected annotation's, else the active one.
+    /// The tool the toolbar's style options (fill, text styling) apply to: the selected annotation's, else the active one.
     var fillTarget: AnnotationTool { selected?.tool ?? tool }
 
     /// Remembered fill state for new shapes of `tool`.

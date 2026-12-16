@@ -94,6 +94,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func modelChanged() {
         needsDisplay = true
         updateCursor()
+        styleTextField()
         if textField == nil, let window, window.firstResponder !== self { window.makeFirstResponder(self) }
     }
 
@@ -380,15 +381,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: Text
 
     private func beginText(at p: CGPoint, text: String = "") {
-        let proto = Annotation(tool: .text, start: p, end: p, color: model.color, size: model.size, filled: model.filled, text: text)
         let field = NSTextField(string: text)
         field.isBordered = false
         field.isBezeled = false
-        field.drawsBackground = model.filled
-        field.backgroundColor = model.color
         field.focusRingType = .none
-        field.font = proto.textAttributes[.font] as? NSFont
-        field.textColor = proto.textAttributes[.foregroundColor] as? NSColor
         field.placeholderString = "Type, then ↩"
         field.cell?.wraps = false
         field.cell?.isScrollable = true
@@ -396,9 +392,21 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         textAnchor = p
         addSubview(field)
         textField = field
-        resizeTextField()
+        styleTextField()
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+    }
+
+    /// Matches the live text field to the toolbar style (font, color, background) as it changes while typing.
+    private func styleTextField() {
+        guard let field = textField else { return }
+        let proto = Annotation(tool: .text, start: textAnchor, end: textAnchor, color: model.color, size: model.size,
+                               filled: model.filled, textStyle: model.textStyle)
+        field.drawsBackground = model.filled
+        field.backgroundColor = model.color
+        field.font = proto.textAttributes[.font] as? NSFont
+        field.textColor = proto.textAttributes[.foregroundColor] as? NSColor
+        resizeTextField()
     }
 
     private func editText(_ a: Annotation) {
@@ -407,6 +415,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         model.color = a.color
         model.size = a.size
         model.filled = a.filled
+        model.textStyle = a.textStyle
         model.selectedID = a.id
         model.deleteSelected()
         beginText(at: a.start, text: a.text)
@@ -441,7 +450,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.removeFromSuperview()
         if !text.isEmpty {
             model.add(Annotation(tool: .text, start: textAnchor, end: textAnchor, color: model.color, size: model.size,
-                                 filled: model.filled, text: text))
+                                 filled: model.filled, text: text, textStyle: model.textStyle))
         }
         window?.makeFirstResponder(self)
         needsDisplay = true
@@ -560,7 +569,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func showToolbar() {
         guard purpose != .editor else { return }
         if toolbarHost == nil {
-            let host = NSHostingView(rootView: AnnotationToolbar(model: model))
+            // The toolbar grows when text options appear; keep it positioned around the selection.
+            let host = NSHostingView(rootView: AnnotationToolbar(model: model, onResize: { [weak self] in self?.layoutToolbar() }))
             addSubview(host)
             toolbarHost = host
         }

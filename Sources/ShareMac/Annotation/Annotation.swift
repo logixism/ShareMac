@@ -71,6 +71,37 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
     var samplesColor: Bool { self == .smartEraser }
 }
 
+/// Styling of text annotations, remembered between captures.
+struct TextStyle: Codable, Equatable {
+    enum Typeface: String, Codable, CaseIterable, Identifiable {
+        case standard, rounded, serif, mono
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .standard: "Standard"
+            case .rounded: "Rounded"
+            case .serif: "Serif"
+            case .mono: "Monospaced"
+            }
+        }
+
+        var design: NSFontDescriptor.SystemDesign {
+            switch self {
+            case .standard: .default
+            case .rounded: .rounded
+            case .serif: .serif
+            case .mono: .monospaced
+            }
+        }
+    }
+
+    var typeface = Typeface.standard
+    var outline = false
+    var shadow = true
+}
+
 /// One shape drawn on a capture. Coordinates are in canvas points with a top-left origin.
 struct Annotation: Identifiable {
     let id = UUID()
@@ -82,6 +113,7 @@ struct Annotation: Identifiable {
     var size: CGFloat
     var filled = false
     var text = ""
+    var textStyle = TextStyle()
     var number = 0
     /// Pre-rendered pixelate/blur result for `rect`.
     var effectImage: CGImage?
@@ -95,9 +127,13 @@ struct Annotation: Identifiable {
     var counterRadius: CGFloat { 10 + size * 1.6 }
 
     var textAttributes: [NSAttributedString.Key: Any] {
-        [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
-         .foregroundColor: filled ? color.contrastingTextColor : color]
+        let base = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let font = base.fontDescriptor.withDesign(textStyle.typeface.design).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? base
+        return [.font: font, .foregroundColor: filled ? color.contrastingTextColor : color]
     }
+
+    /// Width of the outline outside the glyphs.
+    var textOutlineWidth: CGFloat { textStyle.outline ? max(1.5, fontSize * 0.09) : 0 }
 
     var textSize: CGSize {
         let s = (text.isEmpty ? " " : text as NSString).size(withAttributes: textAttributes)
@@ -114,7 +150,7 @@ struct Annotation: Identifiable {
             for p in points { r = r.union(CGRect(origin: p, size: .zero)) }
             return r.insetBy(dx: -strokeWidth, dy: -strokeWidth)
         case .text:
-            let pad = filled ? Self.textPadding : 0
+            let pad = filled ? Self.textPadding : textOutlineWidth
             return CGRect(origin: start, size: textSize).insetBy(dx: -pad, dy: -pad)
         case .counter:
             return CGRect(x: start.x - counterRadius, y: start.y - counterRadius, width: counterRadius * 2, height: counterRadius * 2)
@@ -278,14 +314,28 @@ enum AnnotationRenderer {
         if a.filled {
             let bg = CGRect(origin: a.start, size: size).insetBy(dx: -Annotation.textPadding, dy: -Annotation.textPadding)
             ctx.saveGState()
-            applyShadow(ctx)
+            if a.textStyle.shadow { applyShadow(ctx) }
             ctx.addPath(CGPath(roundedRect: bg, cornerWidth: 6, cornerHeight: 6, transform: nil))
             ctx.fillPath()
             ctx.restoreGState()
-        } else {
+        } else if a.textStyle.shadow {
             applyShadow(ctx)
         }
-        (a.text as NSString).draw(at: a.start, withAttributes: a.textAttributes)
+        let attrs = a.textAttributes
+        guard a.textStyle.outline else {
+            (a.text as NSString).draw(at: a.start, withAttributes: attrs)
+            return
+        }
+        // A stroke-only pass under the fill: the fill covers the stroke's inner half, leaving an outline outside the
+        // glyphs. One transparency layer so the shadow is cast by the outlined text as a whole.
+        let foreground = attrs[.foregroundColor] as? NSColor ?? a.color
+        var stroke = attrs
+        stroke[.strokeColor] = foreground.outlineColor
+        stroke[.strokeWidth] = a.textOutlineWidth * 2 / a.fontSize * 100  // percent of the font size
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        (a.text as NSString).draw(at: a.start, withAttributes: stroke)
+        (a.text as NSString).draw(at: a.start, withAttributes: attrs)
+        ctx.endTransparencyLayer()
     }
 
     static func drawArrow(from s: CGPoint, to e: CGPoint, width: CGFloat, filled: Bool, in ctx: CGContext) {
@@ -387,6 +437,13 @@ extension NSColor {
         guard let c = usingColorSpace(.sRGB) else { return .white }
         let luminance = 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
         return luminance > 0.65 ? .black : .white
+    }
+
+    /// Text outline: black around most colors, white around very dark ones.
+    var outlineColor: NSColor {
+        guard let c = usingColorSpace(.sRGB) else { return .black }
+        let luminance = 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
+        return luminance < 0.3 ? .white : .black
     }
 
     var hexString: String {

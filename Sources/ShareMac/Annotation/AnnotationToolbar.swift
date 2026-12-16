@@ -3,6 +3,8 @@ import SwiftUI
 /// Liquid Glass toolbar shown next to the selection while annotating.
 struct AnnotationToolbar: View {
     @ObservedObject var model: AnnotatorModel
+    /// Called when the toolbar's size changes (text options appear or disappear).
+    var onResize: () -> Void = {}
 
     var body: some View {
         GlassContainer(spacing: 10) {
@@ -13,6 +15,7 @@ struct AnnotationToolbar: View {
                 }
                 HStack(spacing: 8) {
                     styleGroup
+                    if model.fillTarget == .text { textGroup }
                     actionsGroup
                     doneButton
                 }
@@ -20,6 +23,7 @@ struct AnnotationToolbar: View {
         }
         .padding(14)  // room for the glass shadow
         .fixedSize()
+        .onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in onResize() }
     }
 
     private var toolsGroup: some View {
@@ -86,6 +90,34 @@ struct AnnotationToolbar: View {
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 10)
+        .glassBackground(in: .capsule, interactive: true)
+    }
+
+    /// Shown only while the Text tool is active or a text annotation is selected.
+    private var textGroup: some View {
+        HStack(spacing: 2) {
+            Menu {
+                Picker("Font", selection: $model.textStyle.typeface) {
+                    ForEach(TextStyle.Typeface.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Text("Aa")
+                    .font(.system(size: 14, weight: .semibold, design: model.textStyle.typeface.swiftUIDesign))
+                    .frame(width: 30, height: 30)
+                    .contentShape(.circle)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Font: \(model.textStyle.typeface.title)")
+            ToolbarIconButton(icon: Image(nsImage: TextOutlineIcon.image), help: "Text Outline",
+                              isSelected: model.textStyle.outline) { model.textStyle.outline.toggle() }
+            ToolbarIconButton(symbol: "shadow", help: "Text Shadow",
+                              isSelected: model.textStyle.shadow) { model.textStyle.shadow.toggle() }
+        }
+        .padding(5)
         .glassBackground(in: .capsule, interactive: true)
     }
 
@@ -200,5 +232,35 @@ private enum ArrowIcon {
         }
         image.isTemplate = true
         return image
+    }
+}
+
+/// A hollow "A" for the text outline toggle.
+@MainActor
+private enum TextOutlineIcon {
+    static let image: NSImage = {
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            let letter = NSAttributedString(string: "A", attributes: [
+                .font: NSFont.systemFont(ofSize: 15, weight: .heavy),
+                .strokeColor: NSColor.black,
+                .strokeWidth: 8,  // positive: stroke only, percent of the font size
+            ])
+            let size = letter.size()
+            letter.draw(at: NSPoint(x: (rect.width - size.width) / 2, y: (rect.height - size.height) / 2))
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+}
+
+private extension TextStyle.Typeface {
+    var swiftUIDesign: Font.Design {
+        switch self {
+        case .standard: .default
+        case .rounded: .rounded
+        case .serif: .serif
+        case .mono: .monospaced
+        }
     }
 }
