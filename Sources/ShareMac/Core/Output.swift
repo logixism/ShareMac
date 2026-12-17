@@ -17,10 +17,24 @@ enum ImageExport {
         return data as Data
     }
 
-    static func timestampedName(prefix: String, ext: String) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        return "\(prefix) \(f.string(from: Date())).\(ext)"
+    /// A free URL for a new capture: the capture folder, plus the user's subfolder and file-name patterns.
+    @MainActor
+    static func captureURL(ext: String, context: CaptureContext, pixelSize: CGSize) throws -> URL {
+        let prefs = Preferences.shared
+        let values = NamePattern.Values(context: context, pixelSize: pixelSize, index: prefs.nameIndex)
+        let folder = NamePattern.folders(prefs.subfolderPattern, values)
+            .reduce(prefs.saveFolder) { $0.appendingPathComponent($1, isDirectory: true) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if NamePattern.usesIndex(prefs.fileNamePattern) || NamePattern.usesIndex(prefs.subfolderPattern) { prefs.nameIndex += 1 }
+        return uniqueURL(in: folder, name: "\(NamePattern.fileName(prefs.fileNamePattern, values)).\(ext)")
+    }
+
+    /// The name a capture would get, for save panels and drags. Leaves the `%i` counter alone.
+    @MainActor
+    static func suggestedName(ext: String, context: CaptureContext = CaptureContext(), pixelSize: CGSize) -> String {
+        let prefs = Preferences.shared
+        let values = NamePattern.Values(context: context, pixelSize: pixelSize, index: prefs.nameIndex)
+        return "\(NamePattern.fileName(prefs.fileNamePattern, values)).\(ext)"
     }
 
     /// Picks a free file URL in `folder` for `name`.
@@ -38,12 +52,11 @@ enum ImageExport {
     }
 
     @MainActor
-    static func saveToCaptureFolder(_ image: CGImage, scale: CGFloat) throws -> URL {
-        let prefs = Preferences.shared
-        let folder = prefs.saveFolder
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = uniqueURL(in: folder, name: timestampedName(prefix: "ShareMac", ext: prefs.imageFormat.fileExtension))
-        try write(image, scale: scale, to: url, format: prefs.imageFormat)
+    static func saveToCaptureFolder(_ image: CGImage, scale: CGFloat, context: CaptureContext) throws -> URL {
+        let format = Preferences.shared.imageFormat
+        let url = try captureURL(ext: format.fileExtension, context: context,
+                                 pixelSize: CGSize(width: image.width, height: image.height))
+        try write(image, scale: scale, to: url, format: format)
         return url
     }
 
@@ -57,12 +70,13 @@ enum ImageExport {
 
     /// Shows a save panel and writes the image where the user chose.
     @MainActor
-    static func saveAs(_ image: CGImage, scale: CGFloat) {
+    static func saveAs(_ image: CGImage, scale: CGFloat, context: CaptureContext = CaptureContext()) {
         NSApp.activate()
         let panel = NSSavePanel()
         let format = Preferences.shared.imageFormat
         panel.allowedContentTypes = ImageFormat.allCases.map(\.utType)
-        panel.nameFieldStringValue = timestampedName(prefix: "ShareMac", ext: format.fileExtension)
+        panel.nameFieldStringValue = suggestedName(ext: format.fileExtension, context: context,
+                                                   pixelSize: CGSize(width: image.width, height: image.height))
         panel.directoryURL = Preferences.shared.saveFolder
         panel.level = .modalPanel
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -125,13 +139,13 @@ enum Sound {
 /// Runs the user's after-capture tasks (ShareX "After capture tasks").
 @MainActor
 enum AfterCapture {
-    static func process(_ image: CGImage, scale: CGFloat) {
+    static func process(_ image: CGImage, scale: CGFloat, context: CaptureContext = CaptureContext()) {
         let prefs = Preferences.shared
         Sound.playShutter()
         var url: URL?
         if prefs.saveToFile {
             do {
-                url = try ImageExport.saveToCaptureFolder(image, scale: scale)
+                url = try ImageExport.saveToCaptureFolder(image, scale: scale, context: context)
                 History.shared.add(url: url!, kind: .image, pixelSize: CGSize(width: image.width, height: image.height))
             } catch {
                 HUD.show("Couldn't save: \(error.localizedDescription)", symbol: "exclamationmark.triangle")

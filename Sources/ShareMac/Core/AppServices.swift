@@ -42,12 +42,12 @@ final class AppServices: ObservableObject {
         Task {
             if delay > 0 { await countdown(delay) }
             guard ensurePermission() else { return }
-            let windows = purpose == .colorPicker ? [] : ScreenCapture.visibleWindows()
+            let scene = CaptureScene(windows: purpose == .colorPicker ? [] : ScreenCapture.visibleWindows())
             do {
                 let displays = try await ScreenCapture.freezeDisplays()
                 rememberFrontmostApp()
-                OverlaySession.begin(displays: displays, windows: windows, purpose: purpose) { outcome in
-                    self.handle(outcome, purpose: purpose)
+                OverlaySession.begin(displays: displays, windows: scene.windows, purpose: purpose) { outcome in
+                    self.handle(outcome, purpose: purpose, scene: scene)
                 }
             } catch {
                 report(error)
@@ -59,16 +59,18 @@ final class AppServices: ObservableObject {
         Task {
             if delay > 0 { await countdown(delay) }
             guard ensurePermission() else { return }
+            let scene = CaptureScene()
             do {
                 guard let display = try await ScreenCapture.freezeDisplays(only: NSScreen.withMouse).first else { return }
-                AfterCapture.process(display.image(includingCursor: Preferences.shared.showCursor), scale: display.pixelScale)
+                AfterCapture.process(display.image(includingCursor: Preferences.shared.showCursor), scale: display.pixelScale,
+                                     context: scene.frontmost)
             } catch {
                 report(error)
             }
         }
     }
 
-    private func handle(_ outcome: OverlaySession.Outcome, purpose: CanvasView.Purpose) {
+    private func handle(_ outcome: OverlaySession.Outcome, purpose: CanvasView.Purpose, scene: CaptureScene) {
         switch outcome {
         case .cancelled:
             restoreFocus()
@@ -79,9 +81,10 @@ final class AppServices: ObservableObject {
             restoreFocus()
 
         case let .annotated(image, scale, screenRect, action):
+            let context = scene.context(at: screenRect)
             switch action {
             case .done:
-                AfterCapture.process(image, scale: scale)
+                AfterCapture.process(image, scale: scale, context: context)
                 restoreFocus()
             case .copy:
                 Sound.playShutter()
@@ -90,7 +93,7 @@ final class AppServices: ObservableObject {
                 restoreFocus()
             case .saveAs:
                 previousApp = nil
-                ImageExport.saveAs(image, scale: scale)
+                ImageExport.saveAs(image, scale: scale, context: context)
             case .pin:
                 PinController.show(image: image, scale: scale, frame: screenRect)
                 restoreFocus()
@@ -102,6 +105,7 @@ final class AppServices: ObservableObject {
             }
 
         case let .area(display, rect, windowID):
+            let area = ScreenGeometry.global(rect, in: display.screen)
             switch purpose {
             case .window:
                 restoreFocus()
@@ -109,10 +113,10 @@ final class AppServices: ObservableObject {
                     do {
                         if let windowID {
                             let (image, scale) = try await ScreenCapture.captureWindow(windowID)
-                            AfterCapture.process(image, scale: scale)
+                            AfterCapture.process(image, scale: scale, context: scene.context(for: windowID))
                         } else if let image = display.image(includingCursor: Preferences.shared.showCursor)
                             .cropped(toPoints: rect, scale: display.pixelScale) {
-                            AfterCapture.process(image, scale: display.pixelScale)
+                            AfterCapture.process(image, scale: display.pixelScale, context: scene.context(at: area))
                         }
                     } catch {
                         report(error)
@@ -123,7 +127,7 @@ final class AppServices: ObservableObject {
                 if let image = display.image.cropped(toPoints: rect, scale: display.pixelScale) { recognizeText(in: image) }
             case .recordRegion:
                 restoreFocus()
-                recorder.start(display: display, rect: rect)
+                recorder.start(display: display, rect: rect, context: scene.context(at: area))
             default:
                 restoreFocus()
             }

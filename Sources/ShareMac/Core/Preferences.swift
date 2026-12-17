@@ -44,6 +44,13 @@ final class Preferences: ObservableObject {
     @Published var imageFormat: ImageFormat { didSet { defaults.set(imageFormat.rawValue, forKey: "imageFormat") } }
     @Published var jpegQuality: Double { didSet { defaults.set(jpegQuality, forKey: "jpegQuality") } }
     @Published var saveFolderPath: String { didSet { defaults.set(saveFolderPath, forKey: "saveFolderPath") } }
+    @Published var fileNamePattern: String { didSet { defaults.set(fileNamePattern, forKey: "fileNamePattern") } }
+    @Published var subfolderPattern: String { didSet { defaults.set(subfolderPattern, forKey: "subfolderPattern") } }
+    /// Value of `%i` for the next capture.
+    var nameIndex: Int {
+        get { defaults.integer(forKey: "nameIndex") }
+        set { defaults.set(newValue, forKey: "nameIndex") }
+    }
 
     // Recording
     @Published var recordingFormat: RecordingFormat { didSet { defaults.set(recordingFormat.rawValue, forKey: "recordingFormat") } }
@@ -83,6 +90,7 @@ final class Preferences: ObservableObject {
             "copyToClipboard": true, "saveToFile": true, "showQuickAccess": true, "playSound": true,
             "showCursor": false, "windowShadow": true, "showMagnifier": true, "showCrosshair": true,
             "imageFormat": ImageFormat.png.rawValue, "jpegQuality": 0.9,
+            "fileNamePattern": NamePattern.defaultFileName, "subfolderPattern": "", "nameIndex": 1,
             "recordingFormat": RecordingFormat.mp4.rawValue, "recordingFPS": 60,
             "recordSystemAudio": false, "recordMicrophone": false, "recordCursor": true,
             "ocrShowWindow": true,
@@ -99,6 +107,8 @@ final class Preferences: ObservableObject {
         jpegQuality = defaults.double(forKey: "jpegQuality")
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first!
         saveFolderPath = defaults.string(forKey: "saveFolderPath") ?? pictures.appendingPathComponent("ShareMac").path
+        fileNamePattern = defaults.string(forKey: "fileNamePattern") ?? NamePattern.defaultFileName
+        subfolderPattern = defaults.string(forKey: "subfolderPattern") ?? ""
         recordingFormat = RecordingFormat(rawValue: defaults.string(forKey: "recordingFormat") ?? "") ?? .mp4
         recordingFPS = defaults.integer(forKey: "recordingFPS")
         recordSystemAudio = defaults.bool(forKey: "recordSystemAudio")

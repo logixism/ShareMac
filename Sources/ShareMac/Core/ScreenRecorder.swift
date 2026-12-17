@@ -19,6 +19,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
     private var recordingOutput: SCRecordingOutput?
     private var movieURL: URL?
     private var pixelSize: CGSize = .zero
+    private var context = CaptureContext()
     private var discard = false
     private var finalized = false
     private let frameSink = FrameSink()
@@ -26,9 +27,10 @@ final class ScreenRecorder: NSObject, ObservableObject {
     private var hud: GlassPanel?
     private var frameWindow: NSWindow?
 
-    func start(display: FrozenDisplay, rect: CGRect) {
+    func start(display: FrozenDisplay, rect: CGRect, context: CaptureContext) {
         guard state == .idle else { return }
         state = .starting
+        self.context = context
         Task {
             do {
                 try await begin(display: display, rect: rect)
@@ -107,6 +109,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
         let url = movieURL
         let discard = discard
         let size = pixelSize
+        let context = context
         cleanup()
         guard let url else { return }
         if discard {
@@ -115,22 +118,18 @@ final class ScreenRecorder: NSObject, ObservableObject {
             return
         }
         Sound.playEndRecord()
-        Task { await deliver(movie: url, pixelSize: size) }
+        Task { await deliver(movie: url, pixelSize: size, context: context) }
     }
 
-    private func deliver(movie: URL, pixelSize: CGSize) async {
+    private func deliver(movie: URL, pixelSize: CGSize, context: CaptureContext) async {
         let prefs = Preferences.shared
         do {
-            let folder = prefs.saveFolder
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let final: URL
+            let final = try ImageExport.captureURL(ext: prefs.recordingFormat.rawValue, context: context, pixelSize: pixelSize)
             switch prefs.recordingFormat {
             case .mp4:
-                final = ImageExport.uniqueURL(in: folder, name: ImageExport.timestampedName(prefix: "ShareMac Recording", ext: "mp4"))
                 try FileManager.default.moveItem(at: movie, to: final)
             case .gif:
                 HUD.show("Creating GIF…", symbol: "hourglass", duration: 30)
-                final = ImageExport.uniqueURL(in: folder, name: ImageExport.timestampedName(prefix: "ShareMac Recording", ext: "gif"))
                 try await GIFConverter.convert(movie, to: final)
                 try? FileManager.default.removeItem(at: movie)
                 HUD.hide()

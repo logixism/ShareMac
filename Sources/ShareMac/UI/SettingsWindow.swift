@@ -67,6 +67,14 @@ private struct GeneralSettings: View {
                         Button("Choose…") { chooseFolder() }
                     }
                 }
+                PatternField(title: "Subfolder", text: $prefs.subfolderPattern, prompt: "None")
+                PatternField(title: "File name", text: $prefs.fileNamePattern, prompt: NamePattern.defaultFileName)
+                Text(namePreview)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help("What a capture of a Safari window would be called")
                 Picker("Image format", selection: $prefs.imageFormat) {
                     ForEach(ImageFormat.allCases) { Text($0.title).tag($0) }
                 }
@@ -93,6 +101,14 @@ private struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 
+    /// Path below the capture folder that the current patterns give an example capture.
+    private var namePreview: String {
+        let values = NamePattern.Values(context: CaptureContext(appName: "Safari", windowTitle: "Apple"),
+                                        pixelSize: CGSize(width: 1920, height: 1080), index: prefs.nameIndex)
+        let name = "\(NamePattern.fileName(prefs.fileNamePattern, values)).\(prefs.imageFormat.fileExtension)"
+        return (NamePattern.folders(prefs.subfolderPattern, values) + [name]).joined(separator: "/")
+    }
+
     private func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -100,6 +116,33 @@ private struct GeneralSettings: View {
         panel.canCreateDirectories = true
         panel.directoryURL = prefs.saveFolder
         if panel.runModal() == .OK, let url = panel.url { prefs.saveFolderPath = url.path }
+    }
+}
+
+/// Text field for a name pattern, with a menu that lists the codes and inserts them.
+private struct PatternField: View {
+    let title: String
+    @Binding var text: String
+    let prompt: String
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                TextField(title, text: $text, prompt: Text(prompt))
+                    .labelsHidden()
+                Menu {
+                    ForEach(NamePattern.tokens) { token in
+                        Button("\(token.code)   \(token.help)") { text += token.code }
+                    }
+                } label: {
+                    Image(systemName: "plus.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Insert a code such as the date or the window title")
+            }
+        }
     }
 }
 

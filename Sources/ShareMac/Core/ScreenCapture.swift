@@ -40,7 +40,10 @@ struct WindowInfo {
     /// Window frame in global Cocoa coordinates.
     let frame: CGRect
     let ownerName: String
+    let ownerPID: pid_t
     let title: String
+    /// Window level; 0 for ordinary app windows.
+    let layer: Int
 }
 
 enum CaptureError: LocalizedError {
@@ -141,8 +144,8 @@ enum ScreenCapture {
             else { return nil }
             if let alpha = info[kCGWindowAlpha as String] as? Double, alpha < 0.05 { return nil }
             return WindowInfo(id: id, frame: ScreenGeometry.cocoaRect(fromCG: bounds),
-                              ownerName: info[kCGWindowOwnerName as String] as? String ?? "",
-                              title: info[kCGWindowName as String] as? String ?? "")
+                              ownerName: info[kCGWindowOwnerName as String] as? String ?? "", ownerPID: owner,
+                              title: info[kCGWindowName as String] as? String ?? "", layer: layer)
         }
     }
 

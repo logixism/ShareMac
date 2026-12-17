@@ -174,7 +174,8 @@ private struct QuickAccessView: View {
         switch content {
         case let .image(image, scale, url):
             if let url { return NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-            let temp = FileManager.default.temporaryDirectory.appendingPathComponent(ImageExport.timestampedName(prefix: "ShareMac", ext: "png"))
+            let name = ImageExport.suggestedName(ext: "png", pixelSize: CGSize(width: image.width, height: image.height))
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             if let data = ImageExport.data(image, scale: scale, format: .png, quality: 1) { try? data.write(to: temp) }
             return NSItemProvider(contentsOf: temp) ?? NSItemProvider()
         case let .video(url):
