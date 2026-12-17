@@ -72,8 +72,8 @@ final class Preferences: ObservableObject {
     @Published var imageFormat: ImageFormat { didSet { defaults.set(imageFormat.rawValue, forKey: "imageFormat") } }
     @Published var jpegQuality: Double { didSet { defaults.set(jpegQuality, forKey: "jpegQuality") } }
     @Published var saveFolderPath: String { didSet { defaults.set(saveFolderPath, forKey: "saveFolderPath") } }
+    /// Pattern for a capture's name; slashes in it start subfolders of the capture folder.
     @Published var fileNamePattern: String { didSet { defaults.set(fileNamePattern, forKey: "fileNamePattern") } }
-    @Published var subfolderPattern: String { didSet { defaults.set(subfolderPattern, forKey: "subfolderPattern") } }
     /// Value of `%i` for the next capture.
     var nameIndex: Int {
         get { defaults.integer(forKey: "nameIndex") }
@@ -123,7 +123,7 @@ final class Preferences: ObservableObject {
             "showCursor": false, "windowShadow": true, "showMagnifier": true, "showCrosshair": true,
             "captureDelay": 0, "captureDelayOnce": true,
             "imageFormat": ImageFormat.png.rawValue, "jpegQuality": 0.9,
-            "fileNamePattern": NamePattern.defaultFileName, "subfolderPattern": "", "nameIndex": 1,
+            "fileNamePattern": NamePattern.defaultFileName, "nameIndex": 1,
             "recordingFormat": RecordingFormat.mp4.rawValue, "recordingFPS": 60,
             "recordSystemAudio": false, "recordMicrophone": false, "recordCursor": true,
             "ocrShowWindow": true, "historyIndexText": true,
@@ -145,7 +145,6 @@ final class Preferences: ObservableObject {
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first!
         saveFolderPath = defaults.string(forKey: "saveFolderPath") ?? pictures.appendingPathComponent("ShareMac").path
         fileNamePattern = defaults.string(forKey: "fileNamePattern") ?? NamePattern.defaultFileName
-        subfolderPattern = defaults.string(forKey: "subfolderPattern") ?? ""
         recordingFormat = RecordingFormat(rawValue: defaults.string(forKey: "recordingFormat") ?? "") ?? .mp4
         recordingFPS = defaults.integer(forKey: "recordingFPS")
         recordSystemAudio = defaults.bool(forKey: "recordSystemAudio")
@@ -224,7 +223,11 @@ final class Preferences: ObservableObject {
         }
         var taken = Set(stored.compactMap(\.shortcut))
         let builtIn = HotkeyAction.allCases.map { action in
-            if let existing = stored.first(where: { $0.isBuiltIn && $0.action == action }) { return existing }
+            if var existing = stored.first(where: { $0.isBuiltIn && $0.action == action }) {
+                // The built-in workflows always run the default tasks; only the user's own carry a set.
+                existing.tasks = nil
+                return existing
+            }
             // A new action only gets its default shortcut if the user has not given it to something else.
             let shortcut = action.defaultShortcut.flatMap { taken.insert($0).inserted ? $0 : nil }
             return Workflow(action: action, shortcut: shortcut, isBuiltIn: true)

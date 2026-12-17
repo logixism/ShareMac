@@ -17,16 +17,16 @@ enum ImageExport {
         return data as Data
     }
 
-    /// A free URL for a new capture: the capture folder, plus the user's subfolder and file-name patterns.
+    /// A free URL for a new capture: the capture folder, plus the subfolders and name from the user's pattern.
     @MainActor
     static func captureURL(ext: String, context: CaptureContext, pixelSize: CGSize) throws -> URL {
         let prefs = Preferences.shared
-        let values = NamePattern.Values(context: context, pixelSize: pixelSize, index: prefs.nameIndex)
-        let folder = NamePattern.folders(prefs.subfolderPattern, values)
-            .reduce(prefs.saveFolder) { $0.appendingPathComponent($1, isDirectory: true) }
+        let path = NamePattern.path(prefs.fileNamePattern,
+                                    NamePattern.Values(context: context, pixelSize: pixelSize, index: prefs.nameIndex))
+        let folder = path.folders.reduce(prefs.saveFolder) { $0.appendingPathComponent($1, isDirectory: true) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if NamePattern.usesIndex(prefs.fileNamePattern) || NamePattern.usesIndex(prefs.subfolderPattern) { prefs.nameIndex += 1 }
-        return uniqueURL(in: folder, name: "\(NamePattern.fileName(prefs.fileNamePattern, values)).\(ext)")
+        if NamePattern.usesIndex(prefs.fileNamePattern) { prefs.nameIndex += 1 }
+        return uniqueURL(in: folder, name: "\(path.name).\(ext)")
     }
 
     /// The name a capture would get, for save panels and drags. Leaves the `%i` counter alone.
@@ -34,7 +34,7 @@ enum ImageExport {
     static func suggestedName(ext: String, context: CaptureContext = CaptureContext(), pixelSize: CGSize) -> String {
         let prefs = Preferences.shared
         let values = NamePattern.Values(context: context, pixelSize: pixelSize, index: prefs.nameIndex)
-        return "\(NamePattern.fileName(prefs.fileNamePattern, values)).\(ext)"
+        return "\(NamePattern.path(prefs.fileNamePattern, values).name).\(ext)"
     }
 
     /// Picks a free file URL in `folder` for `name`.

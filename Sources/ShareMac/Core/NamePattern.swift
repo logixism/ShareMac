@@ -104,6 +104,12 @@ enum NamePattern {
         return name.isEmpty ? sanitized(expand(defaultFileName, values)) : name
     }
 
+    /// The subfolders and the file name (no extension) that a pattern like `%y-%mo/%pn %t` stands for.
+    static func path(_ pattern: String, _ values: Values) -> (folders: [String], name: String) {
+        guard let slash = pattern.lastIndex(of: "/") else { return ([], fileName(pattern, values)) }
+        return (folders(String(pattern[..<slash]), values), fileName(String(pattern[pattern.index(after: slash)...]), values))
+    }
+
     /// Folder names from a pattern like `%y/%mo`. Only slashes typed in the pattern add a level,
     /// never one that comes from a window title.
     static func folders(_ pattern: String, _ values: Values) -> [String] {

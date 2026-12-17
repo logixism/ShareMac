@@ -79,13 +79,14 @@ final class UploadDestinations: ObservableObject {
     @Published var selection: Selection { didSet { if selection != oldValue { persist() } } }
 
     private static let s3SecretAccount = "s3-secret-access-key"
+    private static let noBucket = S3Config(endpoint: "", region: "us-east-1", bucket: "", accessKeyID: "", keyPrefix: "",
+                                           publicBaseURL: "", usePathStyle: true, publicReadACL: false)
     private let storeURL = AppSupport.directory.appendingPathComponent("uploads.json")
 
     private init() {
         let stored = (try? Data(contentsOf: storeURL)).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
         custom = stored?.custom ?? []
-        s3 = stored?.s3 ?? S3Config(endpoint: "", region: "us-east-1", bucket: "", accessKeyID: "", keyPrefix: "",
-                                    publicBaseURL: "", usePathStyle: true, publicReadACL: false)
+        s3 = stored?.s3 ?? Self.noBucket
         selection = stored?.selection ?? Selection()
     }
 
@@ -116,6 +117,15 @@ final class UploadDestinations: ObservableObject {
         var updated = selection
         for kind in UploadKind.allCases where updated[kind] == .custom(id) { updated[kind] = nil }
         if updated != selection { selection = updated } else { persist() }
+    }
+
+    /// Forgets the bucket, its secret key, and every choice that pointed at it.
+    func removeS3() {
+        s3Secret = ""
+        var updated = selection
+        for kind in UploadKind.allCases where updated[kind] == .s3 { updated[kind] = nil }
+        selection = updated
+        s3 = Self.noBucket
     }
 
     /// The destinations that can take `kind`, for the pickers.

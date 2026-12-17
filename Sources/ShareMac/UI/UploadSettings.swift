@@ -2,27 +2,22 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings › Upload: destinations, custom uploaders, the S3 bucket and the after-upload tasks.
+/// Settings › Upload. Starts as one section that asks for a destination; what to pick and what to
+/// do after an upload only show up once there is something to pick from.
 struct UploadSettings: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var destinations = UploadDestinations.shared
-    /// The S3 secret as typed; loaded from the keychain when the tab appears.
-    @ViewState private var secret = ""
+    @ViewState private var editingBucket = false
     @ViewState private var importError: String?
 
     var body: some View {
-        Form {
+        let isEmpty = destinations.custom.isEmpty && !destinations.s3.isConfigured
+        return Form {
             Section {
-                ForEach(UploadKind.allCases, id: \.self) { kind in destinationPicker(kind) }
-            } header: {
-                Text("Destinations")
-            } footer: {
-                Text("Images and text go to the destination for files when they have none of their own. "
-                     + "To upload every capture, turn on Upload under General › After capture.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Custom uploaders") {
+                if isEmpty {
+                    Text("Nothing is uploaded until you add a destination: a ShareX custom uploader (.sxcu file) or an S3-compatible bucket.")
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(destinations.custom) { entry in
                     LabeledContent {
                         Button { destinations.remove(entry.id) } label: { Image(systemName: "trash") }
@@ -33,49 +28,46 @@ struct UploadSettings: View {
                         Text(Self.summary(of: entry.uploader))
                     }
                 }
-                LabeledContent {
-                    Button("Import…") { chooseUploaders() }
-                } label: {
-                    Text("ShareX custom uploaders")
-                    Text(importError ?? "Import .sxcu files, or drop them here")
-                        .foregroundStyle(importError == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                if destinations.s3.isConfigured {
+                    LabeledContent {
+                        Button("Edit…") { editingBucket = true }
+                    } label: {
+                        Text(destinations.name(of: .s3))
+                        Text(URLComponents(string: destinations.s3.endpoint)?.host ?? destinations.s3.endpoint)
+                    }
                 }
-            }
-            Section {
-                TextField("Endpoint", text: $destinations.s3.endpoint, prompt: Text("https://s3.eu-central-1.amazonaws.com"))
-                TextField("Region", text: $destinations.s3.region, prompt: Text("us-east-1 (auto for R2)"))
-                TextField("Bucket", text: $destinations.s3.bucket)
-                TextField("Access key ID", text: $destinations.s3.accessKeyID)
-                SecureField("Secret access key", text: Binding(get: { secret }, set: {
-                    secret = $0
-                    destinations.s3Secret = $0
-                }))
-                PatternField(title: "Folder", text: $destinations.s3.keyPrefix, prompt: "None")
-                TextField("Public address", text: $destinations.s3.publicBaseURL, prompt: Text("https://cdn.example.com"))
-                Toggle(isOn: $destinations.s3.usePathStyle) {
-                    Text("Path-style addresses")
-                    Text("endpoint/bucket/file instead of bucket.endpoint/file")
+                HStack {
+                    Button("Import ShareX Uploader…") { chooseUploaders() }
+                    if !destinations.s3.isConfigured {
+                        Button("Add S3 Bucket…") { editingBucket = true }
+                    }
                 }
-                Toggle("Make uploads public (public-read ACL)", isOn: $destinations.s3.publicReadACL)
+                if let importError {
+                    Text(importError)
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
             } header: {
-                Text("S3-compatible storage")
-            } footer: {
-                Text("Amazon S3, Cloudflare R2, Backblaze B2, MinIO and the like. The secret key is kept in your keychain. "
-                     + "Links use the public address when you give one.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("Destinations")
             }
-            .autocorrectionDisabled()
-            Section("After upload") {
-                Toggle("Copy the link", isOn: $prefs.copyLinkAfterUpload)
-                Toggle("Open the link", isOn: $prefs.openLinkAfterUpload)
-                Toggle("Show a QR code", isOn: $prefs.showQRAfterUpload)
-                Toggle(isOn: $prefs.shortenLinkAfterUpload) {
-                    Text("Shorten the link")
-                    if destinations.destination(for: .urlShortener) == nil { Text("Needs a URL shortener above") }
+
+            let choices = UploadKind.allCases.filter(offersChoice)
+            if !choices.isEmpty {
+                Section("Where uploads go") {
+                    ForEach(choices, id: \.self) { destinationPicker($0) }
                 }
-                .disabled(destinations.destination(for: .urlShortener) == nil)
-                PatternField(title: "Name on the server", text: $prefs.uploadNamePattern, prompt: "Same as the file")
+            }
+
+            if !isEmpty {
+                Section("After upload") {
+                    Toggle("Copy the link", isOn: $prefs.copyLinkAfterUpload)
+                    Toggle("Open the link", isOn: $prefs.openLinkAfterUpload)
+                    Toggle("Show a QR code", isOn: $prefs.showQRAfterUpload)
+                    if destinations.destination(for: .urlShortener) != nil {
+                        Toggle("Shorten the link", isOn: $prefs.shortenLinkAfterUpload)
+                    }
+                    PatternField(title: "Name on the server", text: $prefs.uploadNamePattern, prompt: "Same as the file")
+                }
             }
         }
         .formStyle(.grouped)
@@ -83,13 +75,20 @@ struct UploadSettings: View {
             importUploaders(urls)
             return true
         }
-        .onAppear { secret = destinations.s3Secret }
+        .sheet(isPresented: $editingBucket) { BucketSheet() }
+    }
+
+    /// A picker is only worth a row when there is something to decide: more than one destination can
+    /// take this kind, or one can and none is chosen.
+    private func offersChoice(_ kind: UploadKind) -> Bool {
+        let options = destinations.options(for: kind)
+        return options.count > 1 || (options.count == 1 && destinations.selection[kind] != options[0])
     }
 
     private func destinationPicker(_ kind: UploadKind) -> some View {
         let options = destinations.options(for: kind)
         let selection = Binding<UploadDestination?>(
-            // A destination that is gone (bucket no longer filled in) reads as none.
+            // A choice that is gone (its bucket or uploader was removed) reads as none.
             get: { destinations.selection[kind].flatMap { options.contains($0) ? $0 : nil } },
             set: { destinations.selection[kind] = $0 }
         )
@@ -123,5 +122,63 @@ struct UploadSettings: View {
                 importError = "\(file.lastPathComponent): \(error.localizedDescription)"
             }
         }
+    }
+}
+
+/// Sheet with the S3 bucket: where it is, the keys, and how its links look.
+private struct BucketSheet: View {
+    @ObservedObject private var destinations = UploadDestinations.shared
+    @Environment(\.dismiss) private var dismiss
+    /// The secret as typed; loaded from the keychain when the sheet opens.
+    @ViewState private var secret = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    TextField("Endpoint", text: $destinations.s3.endpoint, prompt: Text("https://s3.eu-central-1.amazonaws.com"))
+                    TextField("Region", text: $destinations.s3.region, prompt: Text("us-east-1 (auto for R2)"))
+                    TextField("Bucket", text: $destinations.s3.bucket)
+                } header: {
+                    Text("S3-compatible bucket")
+                }
+                Section {
+                    TextField("Access key ID", text: $destinations.s3.accessKeyID)
+                    SecureField("Secret access key", text: Binding(get: { secret }, set: {
+                        secret = $0
+                        destinations.s3Secret = $0
+                    }))
+                } footer: {
+                    Text("The secret key is kept in your keychain.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Links") {
+                    PatternField(title: "Folder", text: $destinations.s3.keyPrefix, prompt: "None", allowsFolders: true)
+                    TextField("Public address", text: $destinations.s3.publicBaseURL, prompt: Text("https://cdn.example.com"))
+                    Toggle(isOn: $destinations.s3.usePathStyle) {
+                        Text("Path-style addresses")
+                        Text("endpoint/bucket/file instead of bucket.endpoint/file")
+                    }
+                    Toggle("Make uploads public", isOn: $destinations.s3.publicReadACL)
+                        .help("Sends the public-read ACL with every upload")
+                }
+            }
+            .formStyle(.grouped)
+            .autocorrectionDisabled()
+            Divider()
+            HStack {
+                Button("Remove Bucket", role: .destructive) {
+                    destinations.removeS3()
+                    dismiss()
+                }
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 460, height: 540)
+        .onAppear { secret = destinations.s3Secret }
     }
 }
