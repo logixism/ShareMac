@@ -2,17 +2,30 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
+enum SettingsTab: Hashable {
+    case general, capture, recording, upload, shortcuts
+}
+
+/// Which tab the settings window shows, so other parts of the app can send the user to one.
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    @Published var tab = SettingsTab.general
+}
+
 @MainActor
 enum SettingsWindow {
     private static var window: NSWindow?
+    private static let navigation = SettingsNavigation()
 
-    static func show() {
+    /// Opens the settings; on `tab` when one is given, else where the user left them.
+    static func show(_ tab: SettingsTab? = nil) {
         NSApp.activate()
+        if let tab { navigation.tab = tab }
         if let window {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let hosting = NSHostingController(rootView: SettingsView())
+        let hosting = NSHostingController(rootView: SettingsView(navigation: navigation))
         // Fixed size: letting SwiftUI drive the window size (preferredContentSize) makes the
         // tabbed grouped forms fight AppKit's constraint pass until AppKit throws.
         hosting.sizingOptions = []
@@ -29,13 +42,15 @@ enum SettingsWindow {
 
 struct SettingsView: View {
     static let size = CGSize(width: 540, height: 560)
+    @ObservedObject var navigation: SettingsNavigation
 
     var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") { GeneralSettings() }
-            Tab("Capture", systemImage: "camera.viewfinder") { CaptureSettings() }
-            Tab("Recording", systemImage: "record.circle") { RecordingSettings() }
-            Tab("Shortcuts", systemImage: "keyboard") { ShortcutSettings() }
+        TabView(selection: $navigation.tab) {
+            Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralSettings() }
+            Tab("Capture", systemImage: "camera.viewfinder", value: SettingsTab.capture) { CaptureSettings() }
+            Tab("Recording", systemImage: "record.circle", value: SettingsTab.recording) { RecordingSettings() }
+            Tab("Upload", systemImage: "arrow.up.circle", value: SettingsTab.upload) { UploadSettings() }
+            Tab("Shortcuts", systemImage: "keyboard", value: SettingsTab.shortcuts) { ShortcutSettings() }
         }
         .padding(.top, 8)
         .frame(width: Self.size.width, height: Self.size.height)
@@ -45,6 +60,7 @@ struct SettingsView: View {
 private struct GeneralSettings: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var updater = Updater.shared
+    @ObservedObject private var destinations = UploadDestinations.shared
 
     var body: some View {
         Form {
@@ -53,6 +69,11 @@ private struct GeneralSettings: View {
                 Toggle("Save image to capture folder", isOn: $prefs.saveToFile)
                 Toggle("Show floating preview", isOn: $prefs.showQuickAccess)
                 Toggle("Play capture sound", isOn: $prefs.playSound)
+                Toggle(isOn: $prefs.uploadAfterCapture) {
+                    Text("Upload")
+                    Text(destinations.canUpload ? "Screenshots and recordings; the link is copied when it is ready"
+                                                : "Choose a destination in the Upload tab first")
+                }
             }
             Section("Text recognition") {
                 Toggle("Show recognized text in a window", isOn: $prefs.ocrShowWindow)
@@ -121,7 +142,7 @@ private struct GeneralSettings: View {
 }
 
 /// Text field for a name pattern, with a menu that lists the codes and inserts them.
-private struct PatternField: View {
+struct PatternField: View {
     let title: String
     @Binding var text: String
     let prompt: String
@@ -237,7 +258,9 @@ private struct ShortcutSettings: View {
             }
             Section {
                 Button("Restore Defaults") {
-                    prefs.hotkeys = Dictionary(uniqueKeysWithValues: HotkeyAction.allCases.map { ($0, $0.defaultShortcut) })
+                    prefs.hotkeys = Dictionary(uniqueKeysWithValues: HotkeyAction.allCases.compactMap { action in
+                        action.defaultShortcut.map { (action, $0) }
+                    })
                 }
             }
         }

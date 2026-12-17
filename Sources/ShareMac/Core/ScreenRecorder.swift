@@ -137,6 +137,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
             History.shared.add(url: final, kind: .video, pixelSize: pixelSize, context: context)
             if prefs.copyToClipboard { Clipboard.copy(fileURL: final) }
             QuickAccess.show(.video(final))
+            if prefs.uploadAfterCapture { Uploads.shared.upload(files: [final], askForDestination: false) }
         } catch {
             AppServices.shared.report(error)
         }

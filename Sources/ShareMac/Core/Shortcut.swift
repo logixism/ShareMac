@@ -76,6 +76,7 @@ struct Shortcut: Codable, Equatable, Hashable {
 enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
     case captureRegion, captureWindow, captureFullscreen, captureActiveWindow, captureLastRegion
     case recordScreen, recognizeText, pickColor
+    case uploadFile, uploadClipboard
 
     var id: String { rawValue }
 
@@ -89,6 +90,8 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .recordScreen: "Record Screen"
         case .recognizeText: "Capture Text (OCR)"
         case .pickColor: "Screen Color Picker"
+        case .uploadFile: "Upload File"
+        case .uploadClipboard: "Upload from Clipboard"
         }
     }
 
@@ -102,10 +105,13 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .recordScreen: "record.circle"
         case .recognizeText: "text.viewfinder"
         case .pickColor: "eyedropper"
+        case .uploadFile: "arrow.up.doc"
+        case .uploadClipboard: "arrow.up.doc.on.clipboard"
         }
     }
 
-    var defaultShortcut: Shortcut {
+    /// Uploads have no shortcut until the user gives them one, as in ShareX.
+    var defaultShortcut: Shortcut? {
         let mods: NSEvent.ModifierFlags = [.option, .shift]
         switch self {
         case .captureRegion: return Shortcut(keyCode: kVK_ANSI_4, modifiers: mods)
@@ -116,14 +122,17 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .recordScreen: return Shortcut(keyCode: kVK_ANSI_6, modifiers: mods)
         case .recognizeText: return Shortcut(keyCode: kVK_ANSI_2, modifiers: mods)
         case .pickColor: return Shortcut(keyCode: kVK_ANSI_C, modifiers: mods)
+        case .uploadFile, .uploadClipboard: return nil
         }
     }
+
+    var isUpload: Bool { self == .uploadFile || self == .uploadClipboard }
 
     /// Takes a still image, so the screenshot delay applies to it.
     var isScreenshot: Bool {
         switch self {
         case .captureRegion, .captureWindow, .captureFullscreen, .captureActiveWindow, .captureLastRegion: true
-        case .recordScreen, .recognizeText, .pickColor: false
+        case .recordScreen, .recognizeText, .pickColor, .uploadFile, .uploadClipboard: false
         }
     }
 }

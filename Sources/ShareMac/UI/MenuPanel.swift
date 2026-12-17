@@ -6,9 +6,11 @@ struct MenuPanelView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var history = History.shared
     @ObservedObject private var recorder = AppServices.shared.recorder
+    @ObservedObject private var uploads = Uploads.shared
     @Environment(\.dismiss) private var dismiss
 
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+    private let captureActions = HotkeyAction.allCases.filter { !$0.isUpload }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -16,7 +18,7 @@ struct MenuPanelView: View {
 
             GlassContainer(spacing: 10) {
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(HotkeyAction.allCases) { action in
+                    ForEach(captureActions) { action in
                         CaptureTile(action: action,
                                     shortcut: prefs.hotkeys[action]?.displayString,
                                     isRecording: action == .recordScreen && recorder.isRecording) {
@@ -25,6 +27,27 @@ struct MenuPanelView: View {
                     }
                 }
             }
+
+            HStack(spacing: 10) {
+                ForEach([HotkeyAction.uploadFile, .uploadClipboard]) { action in
+                    Button { run(action) } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: action.symbol)
+                            Text(action.shortTitle)
+                            if let shortcut = prefs.hotkeys[action]?.displayString {
+                                Text(shortcut)
+                                    .font(.system(size: 10, design: .rounded))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .frame(maxWidth: .infinity, minHeight: 22)
+                    }
+                    .help(action.title)
+                }
+            }
+            .glassButtonStyle()
+            .buttonBorderShape(.roundedRectangle(radius: 12))
 
             HStack(spacing: 8) {
                 Label("Screenshot delay", systemImage: "timer")
@@ -63,7 +86,7 @@ struct MenuPanelView: View {
             .controlSize(.small)
         }
         .padding(16)
-        .frame(width: 380)
+        .frame(width: 420)
     }
 
     private var header: some View {
@@ -73,11 +96,20 @@ struct MenuPanelView: View {
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text("ShareMac").font(.headline)
-                Text(recorder.isRecording ? "Recording…" : "Capture, annotate, share")
+                Text(status)
                     .font(.caption)
                     .foregroundStyle(recorder.isRecording ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             }
             Spacer()
+            if uploads.isUploading {
+                Button { uploads.cancelAll() } label: {
+                    Image(systemName: "xmark")
+                        .frame(width: 18, height: 18)
+                }
+                .glassButtonStyle()
+                .buttonBorderShape(.circle)
+                .help("Stop uploading")
+            }
             Button { close { SettingsWindow.show() } } label: {
                 Image(systemName: "gearshape")
                     .frame(width: 18, height: 18)
@@ -99,12 +131,18 @@ struct MenuPanelView: View {
                     .foregroundStyle(.tint)
             }
             HStack(spacing: 8) {
-                ForEach(history.items.prefix(4)) { item in
+                // Uploads without a local copy have nothing to show or open here.
+                ForEach(Array(history.items.lazy.filter { !$0.path.isEmpty }.prefix(4))) { item in
                     RecentThumb(item: item) { close { open(item) } }
                 }
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    private var status: String {
+        if recorder.isRecording { return "Recording…" }
+        return uploads.isUploading ? "Uploading…" : "Capture, annotate, share"
     }
 
     private func run(_ action: HotkeyAction) {
@@ -192,6 +230,8 @@ extension HotkeyAction {
         case .recordScreen: "Record"
         case .recognizeText: "Text (OCR)"
         case .pickColor: "Color Picker"
+        case .uploadFile: "Upload File…"
+        case .uploadClipboard: "Upload Clipboard"
         }
     }
 }

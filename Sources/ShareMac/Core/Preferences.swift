@@ -48,6 +48,15 @@ final class Preferences: ObservableObject {
     @Published var saveToFile: Bool { didSet { defaults.set(saveToFile, forKey: "saveToFile") } }
     @Published var showQuickAccess: Bool { didSet { defaults.set(showQuickAccess, forKey: "showQuickAccess") } }
     @Published var playSound: Bool { didSet { defaults.set(playSound, forKey: "playSound") } }
+    @Published var uploadAfterCapture: Bool { didSet { defaults.set(uploadAfterCapture, forKey: "uploadAfterCapture") } }
+
+    // After upload tasks
+    @Published var copyLinkAfterUpload: Bool { didSet { defaults.set(copyLinkAfterUpload, forKey: "copyLinkAfterUpload") } }
+    @Published var openLinkAfterUpload: Bool { didSet { defaults.set(openLinkAfterUpload, forKey: "openLinkAfterUpload") } }
+    @Published var showQRAfterUpload: Bool { didSet { defaults.set(showQRAfterUpload, forKey: "showQRAfterUpload") } }
+    @Published var shortenLinkAfterUpload: Bool { didSet { defaults.set(shortenLinkAfterUpload, forKey: "shortenLinkAfterUpload") } }
+    /// Name pattern for the file on the server; empty keeps the file's own name.
+    @Published var uploadNamePattern: String { didSet { defaults.set(uploadNamePattern, forKey: "uploadNamePattern") } }
 
     // Capture
     @Published var showCursor: Bool { didSet { defaults.set(showCursor, forKey: "showCursor") } }
@@ -112,6 +121,8 @@ final class Preferences: ObservableObject {
     private init() {
         defaults.register(defaults: [
             "copyToClipboard": true, "saveToFile": true, "showQuickAccess": true, "playSound": true,
+            "uploadAfterCapture": false, "copyLinkAfterUpload": true, "openLinkAfterUpload": false,
+            "showQRAfterUpload": false, "shortenLinkAfterUpload": false, "uploadNamePattern": "",
             "showCursor": false, "windowShadow": true, "showMagnifier": true, "showCrosshair": true,
             "captureDelay": 0, "captureDelayOnce": true,
             "imageFormat": ImageFormat.png.rawValue, "jpegQuality": 0.9,
@@ -124,6 +135,12 @@ final class Preferences: ObservableObject {
         saveToFile = defaults.bool(forKey: "saveToFile")
         showQuickAccess = defaults.bool(forKey: "showQuickAccess")
         playSound = defaults.bool(forKey: "playSound")
+        uploadAfterCapture = defaults.bool(forKey: "uploadAfterCapture")
+        copyLinkAfterUpload = defaults.bool(forKey: "copyLinkAfterUpload")
+        openLinkAfterUpload = defaults.bool(forKey: "openLinkAfterUpload")
+        showQRAfterUpload = defaults.bool(forKey: "showQRAfterUpload")
+        shortenLinkAfterUpload = defaults.bool(forKey: "shortenLinkAfterUpload")
+        uploadNamePattern = defaults.string(forKey: "uploadNamePattern") ?? ""
         showCursor = defaults.bool(forKey: "showCursor")
         windowShadow = defaults.bool(forKey: "windowShadow")
         showMagnifier = defaults.bool(forKey: "showMagnifier")

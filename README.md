@@ -18,7 +18,8 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 - **OCR and QR codes.** Select a region and the text is recognized on your Mac with Vision and copied to the clipboard. QR codes and barcodes are decoded too.
 - **Screen color picker.** Uses the frozen screen and the magnifier. A click copies the hex value.
 - **Pin to screen.** Floating, always-on-top images. Scroll or pinch to zoom, ⌥-scroll to change opacity, drag to move, double-click or Esc to close, right-click for more.
-- **After-capture tasks** (ShareX style): copy to clipboard, save to a folder (PNG/JPEG/HEIC), play a sound, and show a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, or show the file in Finder.
+- **After-capture tasks** (ShareX style): copy to clipboard, save to a folder (PNG/JPEG/HEIC), upload, play a sound, and show a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, upload, or show the file in Finder.
+- **Upload and share.** Send captures, recordings, files and whatever is on the clipboard to a destination of your own, and get the link back on the clipboard. Destinations are ShareX custom uploaders (import the `.sxcu` files you already use) and any S3-compatible bucket. See [Uploading](#uploading).
 - **File names and subfolders from patterns**, with the same codes as ShareX: `%y-%mo` as the subfolder and `%pn %t %h.%mi.%s` as the name gives `2026-12/Safari Apple 14.03.22.png`. There are codes for the date and time, the app name (`%pn`), the window title (`%t`), a counter (`%i`), random characters (`%ra{8}`) and the image size. Settings › General lists them all.
 - **History** window with thumbnails, filters and quick actions. Each capture remembers the app and window it shows, and search finds a capture by its file name, that app or window, or any text in the image (recognized on your Mac in the background, QR codes included). **Editor** for annotating any image file.
 - **Capture the active window or the last region again** with one shortcut, no picking: the frontmost window, or the same area as your previous region capture (handy for taking the same shot after every change).
@@ -37,8 +38,22 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 | Record screen (press again to stop) | ⌥⇧6 |
 | Capture text (OCR) | ⌥⇧2 |
 | Color picker | ⌥⇧C |
+| Upload file, upload from clipboard | not set |
 
 While annotating: `V R E L A P H T N S X B D M` switch tools, F toggles fill (for the active tool or the selected shape), ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles, ellipses and erasers square. With the Select tool, double-click a text annotation to edit it.
+
+## Uploading
+
+Set it up in Settings › Upload. Nothing is uploaded until you add a destination.
+
+- **Custom uploaders.** Import ShareX `.sxcu` files (or drop them on the Upload tab). Image, text and file uploaders and URL shorteners work, with the request bodies ShareX has (multipart, binary, JSON, XML, form) and its response syntax: `{json:…}`, `{regex:…}`, `{xml:…}`, `{header:…}`, `{response}`, `{responseurl}`, `{random:…}`, `{base64:…}`. Files from older ShareX versions (`$json:…$`, `RegexList`) are converted on import. Functions that open a dialog in ShareX (`{select}`, `{inputbox}`, `{prompt}`, `{outputbox}`) are not supported.
+- **S3-compatible storage.** Amazon S3, Cloudflare R2, Backblaze B2, MinIO and the like: endpoint, region, bucket and keys, an optional folder (name codes work, e.g. `shots/%y/%mo`) and an optional public address for the links.
+- **Destinations per kind.** Pick one for images, one for text, one for other files and recordings, and a URL shortener. Images and text use the file destination when they have none of their own.
+- **What you can upload.** Every capture and recording (turn on Upload under General › After capture), a capture from its floating preview or from History, files (Upload File…), and the clipboard (Upload Clipboard): copied files, an image, or text. A web address on the clipboard is shortened instead when a URL shortener is set up.
+- **After the upload** ShareMac can copy the link, open it, shorten it and show a QR code. *Name on the server* gives uploads their own name pattern, for example `%ra{10}` for links nobody can guess.
+- **History** marks uploaded items, has an Uploads filter, and keeps the link and the deletion link (when the host returns one), also for uploads that have no local copy.
+
+The S3 secret key is stored in your login keychain. Custom uploaders are stored with their tokens, like the `.sxcu` files themselves, in `~/Library/Application Support/ShareMac/uploads.json`. Upload hosts need `https`; plain `http` only works for servers on your Mac or your local network.
 
 ## Download
 

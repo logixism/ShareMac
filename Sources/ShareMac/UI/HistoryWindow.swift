@@ -66,7 +66,7 @@ enum HistoryWindow {
 }
 
 private enum HistoryFilter: String, CaseIterable, Identifiable {
-    case all = "All", images = "Images", videos = "Recordings"
+    case all = "All", images = "Images", videos = "Recordings", uploads = "Uploads"
     var id: String { rawValue }
 }
 
@@ -82,6 +82,7 @@ private struct HistoryView: View {
             case .all: true
             case .images: item.kind == .image
             case .videos: item.kind == .video
+            case .uploads: item.remoteURL != nil
             }
         }.filter { search.isEmpty || $0.matches(search) }
     }
@@ -141,13 +142,24 @@ private struct HistoryCard: View {
     @ViewState private var hovering = false
 
     var body: some View {
+        // An upload can outlive its local copy; the file actions only make sense while that is there.
+        let hasFile = item.exists
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                FileThumbnail(url: item.url, size: CGSize(width: 240, height: 150))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 150)
-                    .clipShape(.rect(cornerRadius: 12))
-                if item.kind == .video {
+                Group {
+                    if hasFile {
+                        FileThumbnail(url: item.url, size: CGSize(width: 240, height: 150))
+                    } else {
+                        Rectangle().fill(.quaternary)
+                        Image(systemName: "icloud")
+                            .font(.system(size: 30))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 150)
+                .clipShape(.rect(cornerRadius: 12))
+                if item.kind == .video, hasFile {
                     Image(systemName: "play.circle.fill")
                         .font(.system(size: 30))
                         .symbolRenderingMode(.palette)
@@ -155,7 +167,7 @@ private struct HistoryCard: View {
                 }
                 if hovering {
                     GlassContainer(spacing: 6) {
-                        HStack(spacing: 6) { actions }
+                        HStack(spacing: 6) { actions(hasFile: hasFile) }
                     }
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .padding(8)
@@ -163,11 +175,19 @@ private struct HistoryCard: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.url.lastPathComponent)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text("\(item.date.formatted(date: .abbreviated, time: .shortened)) · \(item.width)×\(item.height)")
+                HStack(spacing: 4) {
+                    if item.remoteURL != nil {
+                        Image(systemName: "link")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.tint)
+                            .help("Uploaded")
+                    }
+                    Text(item.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Text(details)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 if let snippet = item.textSnippet(matching: search) {
@@ -189,38 +209,85 @@ private struct HistoryCard: View {
         .glassBackground(in: .rect(cornerRadius: 18))
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
         .onTapGesture(count: 2) { open() }
-        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+        .onDrag {
+            if hasFile { return NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+            return NSItemProvider(object: (item.remoteURL ?? "") as NSString)
+        }
         .contextMenu {
             Button("Open") { open() }
-            if item.kind == .image {
-                Button("Annotate") { AppServices.shared.openInEditor(item.url) }
-                Button("Copy Image") { copyImage() }
-                Button("Pin to Screen") { pin() }
+            if hasFile {
+                if item.kind == .image {
+                    Button("Annotate") { AppServices.shared.openInEditor(item.url) }
+                    Button("Copy Image") { copyImage() }
+                    Button("Pin to Screen") { pin() }
+                }
+                Button("Copy File") { Clipboard.copy(fileURL: item.url) }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             }
-            Button("Copy File") { Clipboard.copy(fileURL: item.url) }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             if let text = item.text {
                 Button("Copy Recognized Text") { Clipboard.copy(text) }
             }
             Divider()
+            if let link = item.remoteURL {
+                Button("Copy Link") { copyLink(link) }
+                if let url = URL(webLink: link) {
+                    Button("Open Link") { NSWorkspace.shared.open(url) }
+                }
+                if let deletion = item.deletionURL.flatMap(URL.init(webLink:)) {
+                    Button("Open Deletion Link") { NSWorkspace.shared.open(deletion) }
+                }
+            }
+            if hasFile {
+                Button(item.remoteURL == nil ? "Upload" : "Upload Again") { Uploads.shared.upload(files: [item.url]) }
+            }
+            Divider()
             Button("Remove from History") { History.shared.remove(item, trashFile: false) }
-            Button("Move to Trash", role: .destructive) { History.shared.remove(item, trashFile: true) }
+            if hasFile {
+                Button("Move to Trash", role: .destructive) { History.shared.remove(item, trashFile: true) }
+            }
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        if item.kind == .image {
-            CardButton(symbol: "doc.on.doc", help: "Copy") { copyImage() }
-            CardButton(symbol: "pencil.and.scribble", help: "Annotate") { AppServices.shared.openInEditor(item.url) }
-            CardButton(symbol: "pin", help: "Pin to Screen") { pin() }
+    private var details: String {
+        let date = item.date.formatted(date: .abbreviated, time: .shortened)
+        return item.width > 0 ? "\(date) · \(item.width)×\(item.height)" : date
+    }
+
+    @ViewBuilder private func actions(hasFile: Bool) -> some View {
+        if hasFile {
+            if item.kind == .image {
+                CardButton(symbol: "doc.on.doc", help: "Copy") { copyImage() }
+                CardButton(symbol: "pencil.and.scribble", help: "Annotate") { AppServices.shared.openInEditor(item.url) }
+                CardButton(symbol: "pin", help: "Pin to Screen") { pin() }
+            } else {
+                CardButton(symbol: "play.fill", help: "Open") { open() }
+            }
+        }
+        if let link = item.remoteURL {
+            CardButton(symbol: "link", help: "Copy Link") { copyLink(link) }
         } else {
-            CardButton(symbol: "play.fill", help: "Open") { open() }
+            CardButton(symbol: "folder", help: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
         }
-        CardButton(symbol: "folder", help: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-        CardButton(symbol: "trash", help: "Move to Trash") { History.shared.remove(item, trashFile: true) }
+        if hasFile {
+            CardButton(symbol: "trash", help: "Move to Trash") { History.shared.remove(item, trashFile: true) }
+        } else {
+            CardButton(symbol: "trash", help: "Remove from History") { History.shared.remove(item, trashFile: false) }
+        }
     }
 
-    private func open() { NSWorkspace.shared.open(item.url) }
+    /// Opens the file, or the link when there is no local copy.
+    private func open() {
+        if item.exists {
+            NSWorkspace.shared.open(item.url)
+        } else if let link = item.remoteURL.flatMap(URL.init(webLink:)) {
+            NSWorkspace.shared.open(link)
+        }
+    }
+
+    private func copyLink(_ link: String) {
+        Clipboard.copy(link)
+        HUD.show("Link copied", symbol: "link")
+    }
 
     private func copyImage() {
         guard let (image, scale) = ImageExport.load(item.url) else { return }

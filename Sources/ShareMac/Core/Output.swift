@@ -156,8 +156,10 @@ enum AfterCapture {
         if prefs.copyToClipboard { Clipboard.copy(image, scale: scale) }
         if prefs.showQuickAccess {
             QuickAccess.show(.image(image, scale: scale, url: url))
-        } else if prefs.copyToClipboard {
+        } else if prefs.copyToClipboard, !prefs.uploadAfterCapture {
             HUD.show("Copied to clipboard", symbol: "doc.on.clipboard")
         }
+        // Last, so its link is what ends up on the clipboard.
+        if prefs.uploadAfterCapture { Uploads.shared.upload(capture: image, scale: scale, file: url, context: context) }
     }
 }

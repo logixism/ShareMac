@@ -30,6 +30,8 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>ShareMac connects to devices on your network only when you upload to a server there.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>ShareMac records your microphone when "Record microphone" is enabled for screen recordings.</string>
     <key>NSScreenCaptureUsageDescription</key>

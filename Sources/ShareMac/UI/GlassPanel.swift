@@ -58,6 +58,12 @@ final class GlassPanel: NSPanel {
     }
 }
 
+/// Drives the bar of a progress HUD.
+@MainActor
+final class HUDMeter: ObservableObject {
+    @Published var fraction = 0.0
+}
+
 /// Small transient glass message ("Copied to clipboard").
 @MainActor
 enum HUD {
@@ -65,21 +71,19 @@ enum HUD {
     private static var hideTask: Task<Void, Never>?
 
     static func show(_ text: String, symbol: String = "checkmark.circle.fill", swatch: NSColor? = nil, duration: Double = 1.6) {
-        hideTask?.cancel()
-        panel?.orderOut(nil)
-        let p = GlassPanel(rootView: HUDView(text: text, symbol: symbol, swatch: swatch))
-        p.ignoresMouseEvents = true
-        p.level = .statusBar
-        let screen = NSScreen.withMouse ?? NSScreen.screens[0]
-        let visible = screen.visibleFrame
-        p.setFrameOrigin(CGPoint(x: visible.midX - p.frame.width / 2, y: visible.minY + 60))
-        p.fadeIn()
-        panel = p
+        present(HUDView(text: text, symbol: symbol, swatch: swatch, meter: nil))
         hideTask = Task {
             try? await Task.sleep(for: .seconds(duration))
             guard !Task.isCancelled else { return }
             hide()
         }
+    }
+
+    /// Shows `text` with a progress bar driven by the returned meter. Stays until the next message or `hide()`.
+    static func showProgress(_ text: String, symbol: String) -> HUDMeter {
+        let meter = HUDMeter()
+        present(HUDView(text: text, symbol: symbol, swatch: nil, meter: meter))
+        return meter
     }
 
     static func hide() {
@@ -88,12 +92,26 @@ enum HUD {
         panel = nil
         p.fadeOut()
     }
+
+    private static func present(_ view: HUDView) {
+        hideTask?.cancel()
+        panel?.orderOut(nil)
+        let p = GlassPanel(rootView: view)
+        p.ignoresMouseEvents = true
+        p.level = .statusBar
+        let screen = NSScreen.withMouse ?? NSScreen.screens[0]
+        let visible = screen.visibleFrame
+        p.setFrameOrigin(CGPoint(x: visible.midX - p.frame.width / 2, y: visible.minY + 60))
+        p.fadeIn()
+        panel = p
+    }
 }
 
 private struct HUDView: View {
     let text: String
     let symbol: String
     let swatch: NSColor?
+    let meter: HUDMeter?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -112,11 +130,21 @@ private struct HUDView: View {
                 .lineLimit(3)
                 .frame(maxWidth: 420)
                 .fixedSize(horizontal: false, vertical: true)
+            if let meter { HUDMeterBar(meter: meter) }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .glassBackground(in: .capsule)
         .padding(16)
         .fixedSize()
+    }
+}
+
+private struct HUDMeterBar: View {
+    @ObservedObject var meter: HUDMeter
+
+    var body: some View {
+        ProgressView(value: meter.fraction)
+            .frame(width: 90)
     }
 }

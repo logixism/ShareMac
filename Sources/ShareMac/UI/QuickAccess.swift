@@ -135,6 +135,14 @@ private struct QuickAccessView: View {
                 AppServices.shared.recognizeText(in: image)
                 close()
             }
+            if canUpload {
+                QuickButton(symbol: "arrow.up.circle", help: "Upload") {
+                    Uploads.shared.upload(capture: image, scale: scale, file: url,
+                                          context: url.map(History.shared.context(for:)) ?? CaptureContext(),
+                                          askForDestination: true)
+                    close()
+                }
+            }
             if let url {
                 QuickButton(symbol: "folder", help: "Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -153,6 +161,12 @@ private struct QuickAccessView: View {
                 HUD.show("Copied file to clipboard", symbol: "doc.on.clipboard")
                 close()
             }
+            if canUpload {
+                QuickButton(symbol: "arrow.up.circle", help: "Upload") {
+                    Uploads.shared.upload(files: [url])
+                    close()
+                }
+            }
             QuickButton(symbol: "folder", help: "Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
                 close()
@@ -160,6 +174,9 @@ private struct QuickAccessView: View {
         }
         QuickButton(symbol: "xmark", help: "Close", action: close)
     }
+
+    /// The upload button only shows once there is somewhere to upload to.
+    private var canUpload: Bool { UploadDestinations.shared.canUpload }
 
     private func open() {
         switch content {

@@ -1,9 +1,18 @@
 import AppKit
 
 struct HistoryItem: Codable, Identifiable, Hashable {
-    enum Kind: String, Codable { case image, video }
+    /// `file` is anything else that was uploaded: a document, a text snippet.
+    enum Kind: String, Codable {
+        case image, video, file
+
+        /// A kind written by a newer version is listed as a plain file instead of failing the whole history.
+        init(from decoder: Decoder) throws {
+            self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .file
+        }
+    }
     var id = UUID()
     var date: Date
+    /// Empty for an upload that has no local copy.
     var path: String
     var kind: Kind
     var width: Int
@@ -13,9 +22,18 @@ struct HistoryItem: Codable, Identifiable, Hashable {
     var windowTitle: String?
     /// Text and QR codes recognized in the image, so search finds it.
     var text: String?
+    /// Where the capture was uploaded to, and the address that deletes it there (when the host gave one).
+    var remoteURL: String?
+    var deletionURL: String?
 
     var url: URL { URL(fileURLWithPath: path) }
-    var exists: Bool { FileManager.default.fileExists(atPath: path) }
+    var exists: Bool { !path.isEmpty && FileManager.default.fileExists(atPath: path) }
+    /// The file name, or the last part of the link for an upload without a local copy.
+    var title: String {
+        guard path.isEmpty, let remoteURL else { return url.lastPathComponent }
+        let name = URL(string: remoteURL)?.lastPathComponent ?? ""
+        return name.isEmpty || name == "/" ? remoteURL : name
+    }
     var context: CaptureContext { CaptureContext(appName: appName ?? "", windowTitle: windowTitle ?? "") }
 
     /// "Safari — Apple", or whichever of the two is known.
@@ -26,9 +44,9 @@ struct HistoryItem: Codable, Identifiable, Hashable {
 
     private static let searchOptions: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
 
-    /// True when the file name, app, window title or recognized text contains `query`.
+    /// True when the file name, link, app, window title or recognized text contains `query`.
     func matches(_ query: String) -> Bool {
-        [url.lastPathComponent, appName, windowTitle, text].contains { $0?.range(of: query, options: Self.searchOptions) != nil }
+        [title, remoteURL, appName, windowTitle, text].contains { $0?.range(of: query, options: Self.searchOptions) != nil }
     }
 
     /// The recognized text around the first match of `query`, to show why the item was found.
@@ -41,20 +59,16 @@ struct HistoryItem: Codable, Identifiable, Hashable {
     }
 }
 
-/// Persistent list of saved captures and recordings.
+/// Persistent list of saved captures, recordings and uploads.
 @MainActor
 final class History: ObservableObject {
     static let shared = History()
     @Published private(set) var items: [HistoryItem] = []
     /// Keeps history.json small even when captures are full of text.
     private static let maxTextLength = 10_000
+    private static let maxItems = 500
 
-    private let storeURL: URL = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("ShareMac", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("history.json")
-    }()
+    private let storeURL = AppSupport.directory.appendingPathComponent("history.json")
 
     private init() {
         if let data = try? Data(contentsOf: storeURL) {
@@ -62,7 +76,8 @@ final class History: ObservableObject {
             decoder.dateDecodingStrategy = .iso8601
             items = (try? decoder.decode([HistoryItem].self, from: data)) ?? []
         }
-        items.removeAll { !$0.exists }
+        // An upload is still worth listing after its local copy is gone.
+        items.removeAll { !$0.exists && $0.remoteURL == nil }
     }
 
     /// Records a saved capture. With `image`, the text in it is recognized in the background and made searchable.
@@ -72,7 +87,7 @@ final class History: ObservableObject {
                                appName: context.appName.isEmpty ? nil : context.appName,
                                windowTitle: context.windowTitle.isEmpty ? nil : context.windowTitle)
         items.insert(item, at: 0)
-        if items.count > 500 { items.removeLast(items.count - 500) }
+        if items.count > Self.maxItems { items.removeLast(items.count - Self.maxItems) }
         persist()
         guard let image, Preferences.shared.historyIndexText else { return }
         Task {
@@ -89,9 +104,26 @@ final class History: ObservableObject {
         items.first { $0.path == url.path }?.context ?? CaptureContext()
     }
 
+    /// Stores the link of an upload with the capture saved at `file`, or as an entry of its own
+    /// when history has no such capture.
+    func recordUpload(_ result: UploadResult, file: URL?, kind: HistoryItem.Kind, pixelSize: CGSize, context: CaptureContext) {
+        if let file, let index = items.firstIndex(where: { $0.path == file.path }) {
+            items[index].remoteURL = result.url
+            items[index].deletionURL = result.deletionURL
+        } else {
+            items.insert(HistoryItem(date: Date(), path: file?.path ?? "", kind: kind,
+                                     width: Int(pixelSize.width), height: Int(pixelSize.height),
+                                     appName: context.appName.isEmpty ? nil : context.appName,
+                                     windowTitle: context.windowTitle.isEmpty ? nil : context.windowTitle,
+                                     remoteURL: result.url, deletionURL: result.deletionURL), at: 0)
+            if items.count > Self.maxItems { items.removeLast(items.count - Self.maxItems) }
+        }
+        persist()
+    }
+
     func remove(_ item: HistoryItem, trashFile: Bool) {
         items.removeAll { $0.id == item.id }
-        if trashFile { try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil) }
+        if trashFile, item.exists { try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil) }
         persist()
     }
 

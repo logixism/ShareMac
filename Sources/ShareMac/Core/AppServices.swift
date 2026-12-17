@@ -35,6 +35,8 @@ final class AppServices: ObservableObject {
             if recorder.isRecording { recorder.stop() } else { beginOverlay(.recordRegion, delay: 0) }
         case .recognizeText: beginOverlay(.ocrRegion, delay: 0)
         case .pickColor: beginOverlay(.colorPicker, delay: 0)
+        case .uploadFile: Uploads.shared.chooseFiles()
+        case .uploadClipboard: Uploads.shared.uploadClipboard()
         }
     }
 
