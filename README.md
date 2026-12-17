@@ -18,7 +18,8 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 - **OCR and QR codes.** Select a region and the text is recognized on your Mac with Vision and copied to the clipboard. QR codes and barcodes are decoded too.
 - **Screen color picker.** Uses the frozen screen and the magnifier. A click copies the hex value.
 - **Pin to screen.** Floating, always-on-top images. Scroll or pinch to zoom, ⌥-scroll to change opacity, drag to move, double-click or Esc to close, right-click for more.
-- **After-capture tasks** (ShareX style): copy to clipboard, save to a folder (PNG/JPEG/HEIC), upload, play a sound, and show a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, upload, or show the file in Finder.
+- **After-capture tasks** (ShareX style) decide what happens to a capture: what goes on the clipboard (the image, the file or its path), saving to a folder (PNG/JPEG/HEIC), uploading, opening it in the editor, pinning it, recognizing its text, showing it in Finder, running a script on the file, deleting the file again, a sound, and a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, upload, or show the file in Finder.
+- **Workflows.** A shortcut can have its own set of tasks instead of the default one, and an action can have more than one shortcut: one key that captures a region and copies it, another that captures a region, shrinks it with a script and uploads it. See [Workflows](#workflows).
 - **Upload and share.** Send captures, recordings, files and whatever is on the clipboard to a destination of your own, and get the link back on the clipboard. Destinations are ShareX custom uploaders (import the `.sxcu` files you already use) and any S3-compatible bucket. See [Uploading](#uploading).
 - **File names and subfolders from patterns**, with the same codes as ShareX: `%y-%mo` as the subfolder and `%pn %t %h.%mi.%s` as the name gives `2026-12/Safari Apple 14.03.22.png`. There are codes for the date and time, the app name (`%pn`), the window title (`%t`), a counter (`%i`), random characters (`%ra{8}`) and the image size. Settings › General lists them all.
 - **History** window with thumbnails, filters and quick actions. Each capture remembers the app and window it shows, and search finds a capture by its file name, that app or window, or any text in the image (recognized on your Mac in the background, QR codes included). **Editor** for annotating any image file.
@@ -41,6 +42,15 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 | Upload file, upload from clipboard | not set |
 
 While annotating: `V R E L A P H T N S X B D M` switch tools, F toggles fill (for the active tool or the selected shape), ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles, ellipses and erasers square. With the Select tool, double-click a text annotation to edit it.
+
+## Workflows
+
+Settings › General › After capture holds the default tasks. In Settings › Shortcuts, the slider button next to a shortcut gives it tasks of its own, and **Add** makes another workflow for an action, with its own shortcut, name and tasks. Workflows you add also appear in the menu.
+
+- **Run a script** runs a shell command in zsh once the file is saved and before it is uploaded; `"$1"` is the file. Example: `pngquant --force --ext .png "$1"`. A script gets one minute. If it fails, ShareMac says so and carries on with the other tasks.
+- **Open in editor** is for captures that skip the annotation overlay (window, full screen, active window, last region). The other tasks run when you press Done; closing the editor drops the capture.
+- **Delete the file afterwards** removes the local file once it is uploaded (it stays if the upload fails), or right after the other tasks when nothing is uploaded.
+- The tasks that work on the file need *Save to capture folder*. Recordings are always saved; the clipboard, upload, script, Finder, delete and preview tasks apply to them.
 
 ## Uploading
 

@@ -11,9 +11,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let sourceURL: URL?
     /// The app and window the edited capture shows, so a new copy keeps them.
     private let context: CaptureContext
+    /// What Done runs. A capture sent here by "Open in editor" brings the rest of its own tasks.
+    private let tasks: CaptureTasks?
 
-    static func open(image: CGImage, scale: CGFloat, sourceURL: URL?) {
-        let controller = EditorWindowController(image: image, scale: scale, sourceURL: sourceURL)
+    static func open(image: CGImage, scale: CGFloat, sourceURL: URL?, context: CaptureContext? = nil, tasks: CaptureTasks? = nil) {
+        let controller = EditorWindowController(image: image, scale: scale, sourceURL: sourceURL, context: context, tasks: tasks)
         open.append(controller)
         NSApp.activate()
         controller.window?.center()
@@ -21,10 +23,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         controller.window?.makeFirstResponder(controller.canvas)
     }
 
-    private init(image: CGImage, scale: CGFloat, sourceURL: URL?) {
+    private init(image: CGImage, scale: CGFloat, sourceURL: URL?, context: CaptureContext?, tasks: CaptureTasks?) {
         self.outputScale = scale
         self.sourceURL = sourceURL
-        context = sourceURL.map(History.shared.context(for:)) ?? CaptureContext()
+        self.context = context ?? sourceURL.map(History.shared.context(for:)) ?? CaptureContext()
+        self.tasks = tasks
         let natural = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let visible = (NSScreen.withMouse ?? NSScreen.screens[0]).visibleFrame
         let fit = min(1, (visible.width * 0.9 - 40) / natural.width, (visible.height * 0.9 - 190) / natural.height)
@@ -59,7 +62,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         guard let image = canvas.renderOutput() else { return }
         switch action {
         case .done:
-            AfterCapture.process(image, scale: outputScale, context: context)
+            AfterCapture.process(image, scale: outputScale, context: context,
+                                 tasks: tasks ?? Preferences.shared.tasks.afterAnnotation)
             close()
         case .copy:
             Clipboard.copy(image, scale: outputScale)

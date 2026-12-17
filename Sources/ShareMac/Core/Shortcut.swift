@@ -135,6 +135,9 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .recordScreen, .recognizeText, .pickColor, .uploadFile, .uploadClipboard: false
         }
     }
+
+    /// Produces a capture, so after-capture tasks apply to it.
+    var hasTasks: Bool { isScreenshot || self == .recordScreen }
 }
 
 /// Registers system-wide hotkeys with the Carbon event manager (no Accessibility permission needed).

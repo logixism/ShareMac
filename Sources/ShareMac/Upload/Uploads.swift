@@ -37,34 +37,40 @@ final class Uploads: ObservableObject {
 
     // MARK: What to upload
 
-    /// Uploads a capture: its saved file when there is one, else the image itself.
-    func upload(capture image: CGImage, scale: CGFloat, file: URL?, context: CaptureContext, askForDestination: Bool = false) {
+    /// Uploads a capture: its saved file when there is one, else the image itself. `completion` hears
+    /// whether a link came back.
+    func upload(capture image: CGImage, scale: CGFloat, file: URL?, context: CaptureContext, askForDestination: Bool = false,
+                completion: ((Bool) -> Void)? = nil) {
         let size = CGSize(width: image.width, height: image.height)
         if let file {
-            run([job(for: file, context: context, pixelSize: size)], askForDestination: askForDestination)
+            run([job(for: file, context: context, pixelSize: size)], askForDestination: askForDestination, completion: completion)
             return
         }
         let prefs = Preferences.shared
         guard let data = ImageExport.data(image, scale: scale, format: prefs.imageFormat, quality: prefs.jpegQuality) else {
             HUD.show("Couldn't prepare the image for upload", symbol: "exclamationmark.triangle", duration: 4)
+            completion?(false)
             return
         }
         let name = ImageExport.suggestedName(ext: prefs.imageFormat.fileExtension, context: context, pixelSize: size)
         let input = UploadInput(source: .data(data), fileName: remoteName(for: name, context: context, pixelSize: size),
                                 mimeType: Self.mimeType(of: name), input: "")
         run([Job(input: input, kind: .image, historyKind: .image, pixelSize: size, context: context)],
-            askForDestination: askForDestination)
+            askForDestination: askForDestination, completion: completion)
     }
 
     /// Uploads files from disk, one after the other. Folders are left out. `askForDestination` opens the
     /// settings when there is nowhere to upload to; uploads the user did not start by hand leave it off.
-    func upload(files: [URL], askForDestination: Bool = true) {
+    /// `completion` hears whether every file got its link.
+    func upload(files: [URL], askForDestination: Bool = true, completion: ((Bool) -> Void)? = nil) {
         let files = files.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
         guard !files.isEmpty else {
             HUD.show("Nothing to upload", symbol: "exclamationmark.triangle")
+            completion?(false)
             return
         }
-        run(files.map { job(for: $0, context: History.shared.context(for: $0)) }, askForDestination: askForDestination)
+        run(files.map { job(for: $0, context: History.shared.context(for: $0)) }, askForDestination: askForDestination,
+            completion: completion)
     }
 
     func chooseFiles() {
@@ -110,12 +116,13 @@ final class Uploads: ObservableObject {
 
     // MARK: Running
 
-    private func run(_ jobs: [Job], askForDestination: Bool) {
+    private func run(_ jobs: [Job], askForDestination: Bool, completion: ((Bool) -> Void)? = nil) {
         let destinations = UploadDestinations.shared
         if let kind = jobs.map(\.kind).first(where: { destinations.destination(for: $0) == nil }) {
             HUD.show("Choose where \(kind.title.lowercased()) are uploaded in Settings › Upload",
                      symbol: "exclamationmark.triangle", duration: 4)
             if askForDestination { SettingsWindow.show(.upload) }
+            completion?(false)
             return
         }
         let id = UUID()
@@ -147,6 +154,7 @@ final class Uploads: ObservableObject {
                 } catch {
                     if Task.isCancelled || (error as? URLError)?.code == .cancelled {
                         HUD.show("Upload cancelled", symbol: "xmark.circle")
+                        completion?(false)
                         return
                     }
                     NSLog("ShareMac: upload of \(job.input.fileName) failed: \(error)")
@@ -155,6 +163,7 @@ final class Uploads: ObservableObject {
                 }
             }
             finish(links: links, of: jobs.count, failure: failure)
+            completion?(links.count == jobs.count)
         }
     }
 

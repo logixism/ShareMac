@@ -60,20 +60,17 @@ struct SettingsView: View {
 private struct GeneralSettings: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var updater = Updater.shared
-    @ObservedObject private var destinations = UploadDestinations.shared
 
     var body: some View {
         Form {
-            Section("After capture") {
-                Toggle("Copy image to clipboard", isOn: $prefs.copyToClipboard)
-                Toggle("Save image to capture folder", isOn: $prefs.saveToFile)
-                Toggle("Show floating preview", isOn: $prefs.showQuickAccess)
-                Toggle("Play capture sound", isOn: $prefs.playSound)
-                Toggle(isOn: $prefs.uploadAfterCapture) {
-                    Text("Upload")
-                    Text(destinations.canUpload ? "Screenshots and recordings; the link is copied when it is ready"
-                                                : "Choose a destination in the Upload tab first")
-                }
+            Section {
+                CaptureTasksEditor(tasks: $prefs.tasks)
+            } header: {
+                Text("After capture")
+            } footer: {
+                Text("These are the default tasks. A shortcut can have its own: see the Shortcuts tab.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section("Text recognition") {
                 Toggle("Show recognized text in a window", isOn: $prefs.ocrShowWindow)
@@ -235,36 +232,183 @@ private struct RecordingSettings: View {
     }
 }
 
+/// The rows that edit a set of after-capture tasks: the defaults, or the set of one workflow.
+struct CaptureTasksEditor: View {
+    @Binding var tasks: CaptureTasks
+    /// A recording has no image and is always saved, so the tasks that are about those are left out.
+    var forRecording = false
+    @ObservedObject private var destinations = UploadDestinations.shared
+
+    var body: some View {
+        Picker(selection: clipboard) {
+            ForEach(CaptureTasks.ClipboardContent.allCases.filter { !forRecording || $0 != .image }) { content in
+                Text(content.title).tag(content)
+            }
+        } label: {
+            Text("Copy to clipboard")
+            if !forRecording, !tasks.save, tasks.clipboard.needsFile { Text("Needs Save to capture folder") }
+        }
+        if !forRecording {
+            Toggle("Save to capture folder", isOn: $tasks.save)
+        }
+        Toggle(isOn: $tasks.upload) {
+            Text("Upload")
+            Text(destinations.canUpload ? "The link is copied when it is ready" : "Choose a destination in the Upload tab first")
+        }
+        Toggle("Show floating preview", isOn: $tasks.showPreview)
+        if !forRecording {
+            Toggle(isOn: $tasks.openInEditor) {
+                Text("Open in editor")
+                Text("For captures that skip the annotation overlay. The other tasks run when you press Done.")
+            }
+            Toggle("Pin to screen", isOn: $tasks.pin)
+            Toggle(isOn: $tasks.recognizeText) {
+                Text("Recognize text")
+                Text("Copies the text it finds")
+            }
+        }
+        Group {
+            Toggle("Show in Finder", isOn: $tasks.showInFinder)
+            Toggle(isOn: $tasks.runScript) {
+                Text("Run a script")
+                Text("A shell command, run before the upload. \"$1\" is the file.")
+            }
+            if tasks.runScript {
+                LabeledContent("Command") {
+                    TextField("Command", text: $tasks.script, prompt: Text("pngquant --force --ext .png \"$1\""))
+                        .labelsHidden()
+                        .font(.system(.body, design: .monospaced))
+                        .autocorrectionDisabled()
+                }
+            }
+            Toggle(isOn: $tasks.deleteFile) {
+                Text("Delete the file afterwards")
+                Text("Once it is uploaded, or right after the other tasks when nothing is uploaded")
+            }
+        }
+        .disabled(!forRecording && !tasks.save)
+        Toggle("Play capture sound", isOn: $tasks.playSound)
+    }
+
+    /// For a recording "the image" already means its file, so the picker shows it as that.
+    private var clipboard: Binding<CaptureTasks.ClipboardContent> {
+        Binding(get: { forRecording && tasks.clipboard == .image ? .file : tasks.clipboard }, set: { tasks.clipboard = $0 })
+    }
+}
+
 private struct ShortcutSettings: View {
     @ObservedObject private var prefs = Preferences.shared
 
     var body: some View {
         Form {
             Section {
-                ForEach(HotkeyAction.allCases) { action in
-                    LabeledContent {
-                        ShortcutRecorder(shortcut: Binding(
-                            get: { prefs.hotkeys[action] },
-                            set: { prefs.hotkeys[action] = $0 }
-                        ))
-                    } label: {
-                        Label(action.title, systemImage: action.symbol)
-                    }
+                ForEach(prefs.workflows) { workflow in
+                    WorkflowRow(workflow: binding(for: workflow))
                 }
             } footer: {
-                Text("Shortcuts work system-wide. Click a shortcut, then press the new key combination. ⌫ clears it, Esc cancels.")
+                Text("Shortcuts work system-wide. Click a shortcut, then press the new key combination. ⌫ clears it, Esc cancels. "
+                     + "The slider button gives a shortcut its own after-capture tasks.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Section {
-                Button("Restore Defaults") {
-                    prefs.hotkeys = Dictionary(uniqueKeysWithValues: HotkeyAction.allCases.compactMap { action in
-                        action.defaultShortcut.map { (action, $0) }
-                    })
+                LabeledContent {
+                    Menu("Add") {
+                        ForEach(HotkeyAction.allCases.filter(\.hasTasks)) { action in
+                            Button(action.title) { add(action) }
+                        }
+                    }
+                    .fixedSize()
+                } label: {
+                    Text("Another workflow")
+                    Text("A second shortcut for an action, with tasks of its own: say, a region capture that uploads")
+                }
+                Button("Restore Default Shortcuts") { prefs.restoreDefaultShortcuts() }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// Bound by id, not by position, so a row survives the list changing under it.
+    private func binding(for workflow: Workflow) -> Binding<Workflow> {
+        Binding(get: { prefs.workflows.first { $0.id == workflow.id } ?? workflow },
+                set: { updated in
+                    guard let index = prefs.workflows.firstIndex(where: { $0.id == workflow.id }) else { return }
+                    prefs.workflows[index] = updated
+                })
+    }
+
+    private func add(_ action: HotkeyAction) {
+        let count = prefs.workflows.filter { $0.action == action }.count
+        prefs.workflows.append(Workflow(action: action, tasks: prefs.tasks, name: "\(action.title) \(count + 1)"))
+    }
+}
+
+/// One workflow: its shortcut, a button for its tasks and, for the user's own, a way to remove it.
+private struct WorkflowRow: View {
+    @Binding var workflow: Workflow
+    @ViewState private var editing = false
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                if workflow.action.hasTasks {
+                    Button { editing = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .foregroundStyle(workflow.tasks == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(workflow.tasks == nil ? "Uses the default after-capture tasks" : "Has its own after-capture tasks")
+                    .popover(isPresented: $editing, arrowEdge: .trailing) { WorkflowEditor(workflow: $workflow) }
+                }
+                ShortcutRecorder(shortcut: Binding(
+                    get: { workflow.shortcut },
+                    set: { Preferences.shared.setShortcut($0, for: workflow.id) }
+                ))
+                if !workflow.isBuiltIn {
+                    Button { Preferences.shared.workflows.removeAll { $0.id == workflow.id } } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove this workflow")
+                }
+            }
+        } label: {
+            Label {
+                Text(workflow.title)
+                if workflow.tasks != nil { Text("Own tasks") }
+            } icon: {
+                Image(systemName: workflow.action.symbol)
+            }
+        }
+    }
+}
+
+/// Popover that names a workflow and chooses between the default tasks and a set of its own.
+private struct WorkflowEditor: View {
+    @Binding var workflow: Workflow
+    @ObservedObject private var prefs = Preferences.shared
+
+    var body: some View {
+        Form {
+            if !workflow.isBuiltIn {
+                TextField("Name", text: Binding(get: { workflow.name ?? "" }, set: { workflow.name = $0 }),
+                          prompt: Text(workflow.action.title))
+            }
+            Section {
+                // Its own set starts as a copy of the defaults.
+                Toggle("Use the default tasks", isOn: Binding(get: { workflow.tasks == nil },
+                                                              set: { workflow.tasks = $0 ? nil : prefs.tasks }))
+            }
+            if workflow.tasks != nil {
+                Section("After capture") {
+                    CaptureTasksEditor(tasks: Binding(get: { workflow.tasks ?? prefs.tasks }, set: { workflow.tasks = $0 }),
+                                       forRecording: workflow.action == .recordScreen)
                 }
             }
         }
         .formStyle(.grouped)
+        .frame(width: 420, height: workflow.tasks == nil ? 150 : 520)
     }
 }
 

@@ -43,12 +43,8 @@ final class Preferences: ObservableObject {
     static let shared = Preferences()
     private let defaults = UserDefaults.standard
 
-    // After capture tasks
-    @Published var copyToClipboard: Bool { didSet { defaults.set(copyToClipboard, forKey: "copyToClipboard") } }
-    @Published var saveToFile: Bool { didSet { defaults.set(saveToFile, forKey: "saveToFile") } }
-    @Published var showQuickAccess: Bool { didSet { defaults.set(showQuickAccess, forKey: "showQuickAccess") } }
-    @Published var playSound: Bool { didSet { defaults.set(playSound, forKey: "playSound") } }
-    @Published var uploadAfterCapture: Bool { didSet { defaults.set(uploadAfterCapture, forKey: "uploadAfterCapture") } }
+    /// The default after-capture tasks; a workflow can have its own.
+    @Published var tasks: CaptureTasks { didSet { if tasks != oldValue { save(tasks, forKey: "captureTasks") } } }
 
     // After upload tasks
     @Published var copyLinkAfterUpload: Bool { didSet { defaults.set(copyLinkAfterUpload, forKey: "copyLinkAfterUpload") } }
@@ -95,15 +91,15 @@ final class Preferences: ObservableObject {
     @Published var ocrShowWindow: Bool { didSet { defaults.set(ocrShowWindow, forKey: "ocrShowWindow") } }
     @Published var historyIndexText: Bool { didSet { defaults.set(historyIndexText, forKey: "historyIndexText") } }
 
-    // Hotkeys
-    @Published var hotkeys: [HotkeyAction: Shortcut] {
+    /// The capture actions with their shortcuts: one built-in workflow per action, then the user's own.
+    @Published var workflows: [Workflow] {
         didSet {
-            let encoded = HotkeyAction.allCases.reduce(into: [String: Data]()) { result, action in
-                // An empty blob marks a shortcut the user cleared on purpose.
-                result[action.rawValue] = hotkeys[action].flatMap { try? JSONEncoder().encode($0) } ?? Data()
+            guard workflows != oldValue else { return }
+            save(workflows, forKey: "workflows")
+            // A change of tasks or of a name leaves the registered keys as they are.
+            if workflows.map(\.id) != oldValue.map(\.id) || workflows.map(\.shortcut) != oldValue.map(\.shortcut) {
+                AppServices.shared.registerHotkeys()
             }
-            defaults.set(encoded, forKey: "hotkeys")
-            AppServices.shared.registerHotkeys()
         }
     }
 
@@ -120,6 +116,7 @@ final class Preferences: ObservableObject {
 
     private init() {
         defaults.register(defaults: [
+            // The first five are the switches earlier versions kept one by one; `tasks` starts from them.
             "copyToClipboard": true, "saveToFile": true, "showQuickAccess": true, "playSound": true,
             "uploadAfterCapture": false, "copyLinkAfterUpload": true, "openLinkAfterUpload": false,
             "showQRAfterUpload": false, "shortenLinkAfterUpload": false, "uploadNamePattern": "",
@@ -131,11 +128,7 @@ final class Preferences: ObservableObject {
             "recordSystemAudio": false, "recordMicrophone": false, "recordCursor": true,
             "ocrShowWindow": true, "historyIndexText": true,
         ])
-        copyToClipboard = defaults.bool(forKey: "copyToClipboard")
-        saveToFile = defaults.bool(forKey: "saveToFile")
-        showQuickAccess = defaults.bool(forKey: "showQuickAccess")
-        playSound = defaults.bool(forKey: "playSound")
-        uploadAfterCapture = defaults.bool(forKey: "uploadAfterCapture")
+        tasks = Self.storedTasks(in: defaults)
         copyLinkAfterUpload = defaults.bool(forKey: "copyLinkAfterUpload")
         openLinkAfterUpload = defaults.bool(forKey: "openLinkAfterUpload")
         showQRAfterUpload = defaults.bool(forKey: "showQRAfterUpload")
@@ -160,20 +153,91 @@ final class Preferences: ObservableObject {
         recordCursor = defaults.bool(forKey: "recordCursor")
         ocrShowWindow = defaults.bool(forKey: "ocrShowWindow")
         historyIndexText = defaults.bool(forKey: "historyIndexText")
-        let stored = defaults.dictionary(forKey: "hotkeys") as? [String: Data] ?? [:]
-        var keys: [HotkeyAction: Shortcut] = [:]
-        for action in HotkeyAction.allCases {
-            if let data = stored[action.rawValue] {
-                if let shortcut = try? JSONDecoder().decode(Shortcut.self, from: data) { keys[action] = shortcut }
-            } else {
-                keys[action] = action.defaultShortcut
-            }
-        }
-        hotkeys = keys
+        workflows = Self.storedWorkflows(in: defaults)
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
     var saveFolder: URL { URL(fileURLWithPath: (saveFolderPath as NSString).expandingTildeInPath, isDirectory: true) }
 
-    func shortcut(for action: HotkeyAction) -> Shortcut? { hotkeys[action] }
+    /// The built-in workflow of `action`: what its menu tile runs.
+    func workflow(for action: HotkeyAction) -> Workflow {
+        workflows.first { $0.isBuiltIn && $0.action == action } ?? Workflow(action: action, isBuiltIn: true)
+    }
+
+    /// Gives a workflow its shortcut, and takes that shortcut away from any other workflow.
+    func setShortcut(_ shortcut: Shortcut?, for id: UUID) {
+        var updated = workflows
+        for index in updated.indices {
+            if updated[index].id == id {
+                updated[index].shortcut = shortcut
+            } else if shortcut != nil, updated[index].shortcut == shortcut {
+                updated[index].shortcut = nil
+            }
+        }
+        workflows = updated
+    }
+
+    /// Puts the built-in workflows back on their default shortcuts; the user's own keep theirs unless they clash.
+    func restoreDefaultShortcuts() {
+        var updated = workflows
+        let defaultKeys = Set(HotkeyAction.allCases.compactMap(\.defaultShortcut))
+        for index in updated.indices {
+            if updated[index].isBuiltIn {
+                updated[index].shortcut = updated[index].action.defaultShortcut
+            } else if let shortcut = updated[index].shortcut, defaultKeys.contains(shortcut) {
+                updated[index].shortcut = nil
+            }
+        }
+        workflows = updated
+    }
+
+    private func save<T: Encodable>(_ value: T, forKey key: String) {
+        defaults.set(try? JSONEncoder().encode(value), forKey: key)
+    }
+
+    /// The saved default tasks, or the five switches earlier versions kept one by one.
+    private static func storedTasks(in defaults: UserDefaults) -> CaptureTasks {
+        if let data = defaults.data(forKey: "captureTasks"), let tasks = try? JSONDecoder().decode(CaptureTasks.self, from: data) {
+            return tasks
+        }
+        return CaptureTasks(clipboard: defaults.bool(forKey: "copyToClipboard") ? .image : .nothing,
+                            save: defaults.bool(forKey: "saveToFile"),
+                            upload: defaults.bool(forKey: "uploadAfterCapture"),
+                            showPreview: defaults.bool(forKey: "showQuickAccess"),
+                            playSound: defaults.bool(forKey: "playSound"))
+    }
+
+    /// The saved workflows, or the per-action shortcuts earlier versions kept under "hotkeys". Every
+    /// action ends up with its built-in workflow, including actions this version added.
+    private static func storedWorkflows(in defaults: UserDefaults) -> [Workflow] {
+        var stored: [Workflow] = []
+        if let data = defaults.data(forKey: "workflows"),
+           let saved = try? JSONDecoder().decode([Lossy<Workflow>].self, from: data) {
+            stored = saved.compactMap(\.value)
+        } else if let legacy = defaults.dictionary(forKey: "hotkeys") as? [String: Data] {
+            stored = HotkeyAction.allCases.compactMap { action in
+                // An empty blob marks a shortcut the user cleared on purpose.
+                legacy[action.rawValue].map {
+                    Workflow(action: action, shortcut: try? JSONDecoder().decode(Shortcut.self, from: $0), isBuiltIn: true)
+                }
+            }
+        }
+        var taken = Set(stored.compactMap(\.shortcut))
+        let builtIn = HotkeyAction.allCases.map { action in
+            if let existing = stored.first(where: { $0.isBuiltIn && $0.action == action }) { return existing }
+            // A new action only gets its default shortcut if the user has not given it to something else.
+            let shortcut = action.defaultShortcut.flatMap { taken.insert($0).inserted ? $0 : nil }
+            return Workflow(action: action, shortcut: shortcut, isBuiltIn: true)
+        }
+        return builtIn + stored.filter { !$0.isBuiltIn }
+    }
+}
+
+/// Decodes to nil instead of failing, so one entry a newer version wrote does not cost the whole list.
+private struct Lossy<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
+    }
 }

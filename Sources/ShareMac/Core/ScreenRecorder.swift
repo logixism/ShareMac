@@ -20,6 +20,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
     private var movieURL: URL?
     private var pixelSize: CGSize = .zero
     private var context = CaptureContext()
+    private var tasks = CaptureTasks()
     private var discard = false
     private var finalized = false
     private let frameSink = FrameSink()
@@ -27,10 +28,11 @@ final class ScreenRecorder: NSObject, ObservableObject {
     private var hud: GlassPanel?
     private var frameWindow: NSWindow?
 
-    func start(display: FrozenDisplay, rect: CGRect, context: CaptureContext) {
+    func start(display: FrozenDisplay, rect: CGRect, context: CaptureContext, tasks: CaptureTasks) {
         guard state == .idle else { return }
         state = .starting
         self.context = context
+        self.tasks = tasks
         Task {
             do {
                 try await begin(display: display, rect: rect)
@@ -86,7 +88,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
         finalized = false
         startDate = Date()
         state = .recording
-        Sound.playBeginRecord()
+        if tasks.playSound { Sound.playBeginRecord() }
         showChrome(around: ScreenGeometry.global(rect, in: display.screen), on: display.screen, fullScreen: isFullScreen)
     }
 
@@ -110,6 +112,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
         let discard = discard
         let size = pixelSize
         let context = context
+        let tasks = tasks
         cleanup()
         guard let url else { return }
         if discard {
@@ -117,11 +120,12 @@ final class ScreenRecorder: NSObject, ObservableObject {
             HUD.show("Recording discarded", symbol: "trash")
             return
         }
-        Sound.playEndRecord()
-        Task { await deliver(movie: url, pixelSize: size, context: context) }
+        if tasks.playSound { Sound.playEndRecord() }
+        Task { await deliver(movie: url, pixelSize: size, context: context, tasks: tasks) }
     }
 
-    private func deliver(movie: URL, pixelSize: CGSize, context: CaptureContext) async {
+    /// Moves the recording into the capture folder (as a GIF if that is the format), then runs its tasks.
+    private func deliver(movie: URL, pixelSize: CGSize, context: CaptureContext, tasks: CaptureTasks) async {
         let prefs = Preferences.shared
         do {
             let final = try ImageExport.captureURL(ext: prefs.recordingFormat.rawValue, context: context, pixelSize: pixelSize)
@@ -135,9 +139,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
                 HUD.hide()
             }
             History.shared.add(url: final, kind: .video, pixelSize: pixelSize, context: context)
-            if prefs.copyToClipboard { Clipboard.copy(fileURL: final) }
-            QuickAccess.show(.video(final))
-            if prefs.uploadAfterCapture { Uploads.shared.upload(files: [final], askForDestination: false) }
+            AfterCapture.process(recording: final, context: context, tasks: tasks)
         } catch {
             AppServices.shared.report(error)
         }

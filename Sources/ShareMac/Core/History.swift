@@ -127,6 +127,13 @@ final class History: ObservableObject {
         persist()
     }
 
+    /// Drops the entry of a capture whose file was deleted, unless it still has a link to offer.
+    func forget(_ file: URL) {
+        let count = items.count
+        items.removeAll { $0.path == file.path && $0.remoteURL == nil }
+        if items.count != count { persist() }
+    }
+
     func clear() {
         items.removeAll()
         persist()

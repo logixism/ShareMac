@@ -20,7 +20,7 @@ struct MenuPanelView: View {
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(captureActions) { action in
                         CaptureTile(action: action,
-                                    shortcut: prefs.hotkeys[action]?.displayString,
+                                    shortcut: prefs.workflow(for: action).shortcut?.displayString,
                                     isRecording: action == .recordScreen && recorder.isRecording) {
                             run(action)
                         }
@@ -28,13 +28,15 @@ struct MenuPanelView: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                ForEach([HotkeyAction.uploadFile, .uploadClipboard]) { action in
-                    Button { run(action) } label: {
+            // The uploads, then the workflows the user added.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+                ForEach(prefs.workflows.filter { $0.action.isUpload || !$0.isBuiltIn }) { workflow in
+                    Button { close { AppServices.shared.run(workflow) } } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: action.symbol)
-                            Text(action.shortTitle)
-                            if let shortcut = prefs.hotkeys[action]?.displayString {
+                            Image(systemName: workflow.action.symbol)
+                            Text(workflow.isBuiltIn ? workflow.action.shortTitle : workflow.title)
+                                .lineLimit(1)
+                            if let shortcut = workflow.shortcut?.displayString {
                                 Text(shortcut)
                                     .font(.system(size: 10, design: .rounded))
                                     .foregroundStyle(.secondary)
@@ -43,7 +45,7 @@ struct MenuPanelView: View {
                         .font(.system(size: 11, weight: .medium))
                         .frame(maxWidth: .infinity, minHeight: 22)
                     }
-                    .help(action.title)
+                    .help(workflow.title)
                 }
             }
             .glassButtonStyle()

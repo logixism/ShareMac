@@ -120,6 +120,7 @@ enum Clipboard {
     }
 }
 
+/// The capture sounds. Whether one plays is up to the task set of the capture.
 @MainActor
 enum Sound {
     private static let shutter = NSSound(contentsOfFile: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif", byReference: true)
@@ -131,35 +132,126 @@ enum Sound {
     static func playEndRecord() { play(endRecord) }
 
     private static func play(_ sound: NSSound?) {
-        guard Preferences.shared.playSound, let sound else { return }
+        guard let sound else { return }
         sound.stop()
         sound.play()
     }
 }
 
-/// Runs the user's after-capture tasks (ShareX "After capture tasks").
+/// Runs the after-capture tasks of a capture (ShareX "After capture tasks").
 @MainActor
 enum AfterCapture {
-    static func process(_ image: CGImage, scale: CGFloat, context: CaptureContext = CaptureContext()) {
-        let prefs = Preferences.shared
-        Sound.playShutter()
-        var url: URL?
-        if prefs.saveToFile {
+    /// What the tasks work on besides the file.
+    private enum Product {
+        case image(CGImage, scale: CGFloat)
+        case recording
+    }
+
+    /// A screenshot.
+    static func process(_ image: CGImage, scale: CGFloat, context: CaptureContext, tasks: CaptureTasks) {
+        if tasks.playSound { Sound.playShutter() }
+        if tasks.openInEditor {
+            // The other tasks run on what comes out of the editor, once the user presses Done there.
+            var rest = tasks.afterAnnotation
+            rest.playSound = false
+            EditorWindowController.open(image: image, scale: scale, sourceURL: nil, context: context, tasks: rest)
+            return
+        }
+        if tasks.clipboard == .image { Clipboard.copy(image, scale: scale) }
+        if tasks.pin { PinController.show(image: image, scale: scale, frame: nil) }
+        if tasks.recognizeText { AppServices.shared.recognizeText(in: image) }
+        var file: URL?
+        if tasks.save {
             do {
-                url = try ImageExport.saveToCaptureFolder(image, scale: scale, context: context)
-                History.shared.add(url: url!, kind: .image, pixelSize: CGSize(width: image.width, height: image.height),
+                let saved = try ImageExport.saveToCaptureFolder(image, scale: scale, context: context)
+                History.shared.add(url: saved, kind: .image, pixelSize: CGSize(width: image.width, height: image.height),
                                    context: context, image: image)
+                file = saved
             } catch {
                 HUD.show("Couldn't save: \(error.localizedDescription)", symbol: "exclamationmark.triangle")
             }
         }
-        if prefs.copyToClipboard { Clipboard.copy(image, scale: scale) }
-        if prefs.showQuickAccess {
-            QuickAccess.show(.image(image, scale: scale, url: url))
-        } else if prefs.copyToClipboard, !prefs.uploadAfterCapture {
-            HUD.show("Copied to clipboard", symbol: "doc.on.clipboard")
+        deliver(.image(image, scale: scale), file: file, context: context, tasks: tasks)
+    }
+
+    /// A finished recording, already in the capture folder and in history.
+    static func process(recording file: URL, context: CaptureContext, tasks: CaptureTasks) {
+        deliver(.recording, file: file, context: context, tasks: tasks)
+    }
+
+    /// Runs the script, if there is one, and then the tasks that come after it.
+    private static func deliver(_ product: Product, file: URL?, context: CaptureContext, tasks: CaptureTasks) {
+        guard let file, let command = tasks.scriptCommand else {
+            finish(product, file: file, context: context, tasks: tasks, problem: nil)
+            return
         }
-        // Last, so its link is what ends up on the clipboard.
-        if prefs.uploadAfterCapture { Uploads.shared.upload(capture: image, scale: scale, file: url, context: context) }
+        Task {
+            let problem = await CaptureScript.run(command, on: file)
+            // The script may have rewritten the file, or taken it away.
+            finish(product, file: FileManager.default.fileExists(atPath: file.path) ? file : nil, context: context,
+                   tasks: tasks, problem: problem)
+        }
+    }
+
+    private static func finish(_ product: Product, file: URL?, context: CaptureContext, tasks: CaptureTasks, problem: String?) {
+        var copied: String?
+        if let file {
+            switch (tasks.clipboard, product) {
+            case (.file, _), (.image, .recording):
+                // A recording has no image to copy; its file stands in.
+                Clipboard.copy(fileURL: file)
+                copied = "File copied to clipboard"
+            case (.filePath, _):
+                Clipboard.copy(file.path)
+                copied = "Path copied to clipboard"
+            case (.image, .image), (.nothing, _):
+                break
+            }
+            if tasks.showInFinder { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+        }
+        if case .image = product, tasks.clipboard == .image { copied = "Copied to clipboard" }
+
+        // A file that is about to be deleted is not offered in the preview.
+        let kept = tasks.deleteFile ? nil : file
+        var previewed = false
+        if tasks.showPreview {
+            switch product {
+            case let .image(image, scale):
+                QuickAccess.show(.image(image, scale: scale, url: kept))
+                previewed = true
+            case .recording:
+                if let kept {
+                    QuickAccess.show(.video(kept))
+                    previewed = true
+                }
+            }
+        }
+        if let problem {
+            HUD.show(problem, symbol: "exclamationmark.triangle", duration: 4)
+        } else if !previewed, !tasks.upload {
+            if case .recording = product, copied == nil { copied = "Recording saved" }
+            if let copied { HUD.show(copied, symbol: "doc.on.clipboard") }
+        }
+
+        guard tasks.upload else {
+            if tasks.deleteFile, let file { discard(file) }
+            return
+        }
+        // Last, so that the link is what ends up on the clipboard.
+        let uploaded: (Bool) -> Void = { success in
+            if success, tasks.deleteFile, let file { discard(file) }
+        }
+        switch product {
+        case let .image(image, scale):
+            Uploads.shared.upload(capture: image, scale: scale, file: file, context: context, completion: uploaded)
+        case .recording:
+            if let file { Uploads.shared.upload(files: [file], askForDestination: false, completion: uploaded) }
+        }
+    }
+
+    /// Deletes the local copy for good; history keeps the capture only if it has a link to show for it.
+    private static func discard(_ file: URL) {
+        try? FileManager.default.removeItem(at: file)
+        History.shared.forget(file)
     }
 }
