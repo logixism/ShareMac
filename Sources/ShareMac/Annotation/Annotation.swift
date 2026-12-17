@@ -185,10 +185,7 @@ struct Annotation: Identifiable {
     var bounds: CGRect {
         switch tool {
         case .pen, .highlighter:
-            guard let first = points.first else { return .zero }
-            var r = CGRect(origin: first, size: .zero)
-            for p in points { r = r.union(CGRect(origin: p, size: .zero)) }
-            return r.insetBy(dx: -strokeWidth, dy: -strokeWidth)
+            return pathBounds.insetBy(dx: -strokeWidth, dy: -strokeWidth)
         case .text:
             let pad = filled ? Self.textPadding : textOutlineWidth
             return CGRect(origin: start, size: textSize).insetBy(dx: -pad, dy: -pad)
@@ -201,6 +198,14 @@ struct Annotation: Identifiable {
         default:
             return rect
         }
+    }
+
+    /// The smallest rectangle around the points of a freehand stroke.
+    private var pathBounds: CGRect {
+        guard let first = points.first else { return .zero }
+        var r = CGRect(origin: first, size: .zero)
+        for p in points { r = r.union(CGRect(origin: p, size: .zero)) }
+        return r
     }
 
     func hitTest(_ p: CGPoint) -> Bool {
@@ -237,6 +242,117 @@ struct Annotation: Identifiable {
         case .line, .arrow: return start.distance(to: end) > 3
         default: return rect.width > 3 && rect.height > 3
         }
+    }
+}
+
+// MARK: - Reshaping
+
+/// A corner or edge that a rectangle is resized from.
+enum RectHandle: CaseIterable {
+    case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
+
+    /// The edges the handle moves: -1 is the left or top one, 1 the right or bottom one, 0 neither.
+    var edges: (x: Int, y: Int) {
+        switch self {
+        case .topLeft: (-1, -1)
+        case .top: (0, -1)
+        case .topRight: (1, -1)
+        case .right: (1, 0)
+        case .bottomRight: (1, 1)
+        case .bottom: (0, 1)
+        case .bottomLeft: (-1, 1)
+        case .left: (-1, 0)
+        }
+    }
+
+    func point(on r: CGRect) -> CGPoint {
+        let e = edges
+        return CGPoint(x: e.x < 0 ? r.minX : e.x > 0 ? r.maxX : r.midX, y: e.y < 0 ? r.minY : e.y > 0 ? r.maxY : r.midY)
+    }
+}
+
+extension CGRect {
+    /// The top-left and bottom-right corners after `handle` is dragged to `p`. They are not put back in order, so a
+    /// drag past the opposite edge mirrors the rectangle.
+    func corners(dragging handle: RectHandle, to p: CGPoint) -> (CGPoint, CGPoint) {
+        var a = CGPoint(x: minX, y: minY), b = CGPoint(x: maxX, y: maxY)
+        let e = handle.edges
+        if e.x < 0 { a.x = p.x } else if e.x > 0 { b.x = p.x }
+        if e.y < 0 { a.y = p.y } else if e.y > 0 { b.y = p.y }
+        return (a, b)
+    }
+}
+
+extension Annotation {
+    /// A point on a selected annotation that reshapes it when dragged.
+    enum Handle {
+        case start, end
+        case box(RectHandle)
+    }
+
+    private static let endHandles: [Handle] = [.start, .end]
+    private static let boxHandles = RectHandle.allCases.map(Handle.box)
+
+    /// The handles the annotation shows while selected. Text and step counters are sized by the size slider, and the
+    /// mouse pointer has one size.
+    var handles: [Handle] {
+        switch tool {
+        case .line, .arrow: Self.endHandles
+        case .rectangle, .ellipse, .spotlight, .pixelate, .blur, .smartEraser, .pen, .highlighter: Self.boxHandles
+        case .select, .text, .counter, .cursor: []
+        }
+    }
+
+    /// Shift while drawing or reshaping: a line or arrow keeps to 45° steps around `s`, any other shape becomes a square.
+    static func constrained(from s: CGPoint, to p: CGPoint, tool: AnnotationTool) -> CGPoint {
+        let dx = p.x - s.x, dy = p.y - s.y
+        switch tool {
+        case .line, .arrow:
+            let angle = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
+            let len = hypot(dx, dy)
+            return CGPoint(x: s.x + cos(angle) * len, y: s.y + sin(angle) * len)
+        default:
+            let side = max(abs(dx), abs(dy))
+            return CGPoint(x: s.x + (dx < 0 ? -side : side), y: s.y + (dy < 0 ? -side : side))
+        }
+    }
+
+    /// The annotation after `handle` is dragged by `d`. `constrained` (Shift) keeps a line or arrow on 45° steps and a
+    /// box that is resized from a corner in proportion.
+    func dragging(_ handle: Handle, by d: CGVector, constrained: Bool) -> Annotation {
+        var a = self
+        switch handle {
+        case .start:
+            let p = CGPoint(x: start.x + d.dx, y: start.y + d.dy)
+            a.start = constrained ? Self.constrained(from: end, to: p, tool: tool) : p
+        case .end:
+            let p = CGPoint(x: end.x + d.dx, y: end.y + d.dy)
+            a.end = constrained ? Self.constrained(from: start, to: p, tool: tool) : p
+        case .box(let h):
+            let box = tool.isFreehand ? pathBounds : rect
+            let e = h.edges
+            var p = h.point(on: box)
+            p = CGPoint(x: p.x + d.dx, y: p.y + d.dy)
+            if constrained, e.x != 0, e.y != 0, box.width > 0, box.height > 0 {
+                // Both sides scale by the larger of the two factors, measured from the opposite corner.
+                let anchor = CGPoint(x: e.x < 0 ? box.maxX : box.minX, y: e.y < 0 ? box.maxY : box.minY)
+                let dx = p.x - anchor.x, dy = p.y - anchor.y
+                let f = max(abs(dx) / box.width, abs(dy) / box.height)
+                p = CGPoint(x: anchor.x + (dx < 0 ? -f : f) * box.width, y: anchor.y + (dy < 0 ? -f : f) * box.height)
+            }
+            let (c0, c1) = box.corners(dragging: h, to: p)
+            if tool.isFreehand {
+                // The stroke scales from the old box into the new one. Along a side without length (a perfectly
+                // straight stroke) there is nothing to scale, and the stroke stays where it is.
+                let fx = box.width > 0 ? (c1.x - c0.x) / box.width : 1, fy = box.height > 0 ? (c1.y - c0.y) / box.height : 1
+                let ox = box.width > 0 ? c0.x : box.minX, oy = box.height > 0 ? c0.y : box.minY
+                a.points = points.map { CGPoint(x: ox + ($0.x - box.minX) * fx, y: oy + ($0.y - box.minY) * fy) }
+            } else {
+                a.start = c0
+                a.end = c1
+            }
+        }
+        return a
     }
 }
 

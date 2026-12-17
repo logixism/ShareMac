@@ -5,7 +5,8 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 ## Features
 
 - **Region capture with in-place annotation.** The screen freezes the moment you press the shortcut. Drag a region (or click a window to snap to it, click the desktop or press Space for the whole display). Then annotate right there, on the frozen screen, with a Liquid Glass toolbar next to the selection.
-  - Tools: select/move, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur, smart eraser (paints over a region with the color under the first click, like ShareX), mouse pointer
+  - Tools: select/move/resize, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur, smart eraser (paints over a region with the color under the first click, like ShareX), mouse pointer
+  - Resize what you drew: pick it with the select tool (V) and drag its handles. Rectangles, ellipses, spotlights, pixelate, blur and eraser areas and pen and highlighter strokes have eight; lines and arrows have one at each end. Shift keeps the proportions, or the line on 45° steps.
   - 9-color palette, size slider with a live preview of the size in the middle of the region, undo/redo, delete, resize handles for the selection
   - Double-click the rectangle, ellipse, arrow or text tool (or press F) to fill it: solid shapes, solid or open arrowheads, text background. The icon shows the current state, and each tool remembers its own.
   - Text options (shown while the Text tool is active or text is selected): font (standard, rounded, serif, monospaced), outline, shadow

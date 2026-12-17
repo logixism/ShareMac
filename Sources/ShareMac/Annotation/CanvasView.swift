@@ -44,14 +44,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     var onColorPicked: ((NSColor) -> Void)?
     var onAction: ((CanvasView, AnnotatorAction) -> Void)?
 
-    private enum Handle: CaseIterable { case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left }
     private enum Drag {
         case none
         case newSelection(CGPoint)
         case moveSelection(CGPoint, CGRect)
-        case resize(Handle, CGRect)
+        case resize(RectHandle, CGRect)
         case draw
         case moveAnnotation(UUID, CGPoint)
+        /// The annotation as it was on mouse down, the handle that was grabbed, and where.
+        case reshape(Annotation, Annotation.Handle, CGPoint)
     }
 
     private var mouse: CGPoint?
@@ -152,6 +153,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             }
             drag = .newSelection(p)
         case .annotating:
+            if let (a, h) = annotationHandle(at: p) {
+                drag = .reshape(a, h, p)
+                return
+            }
             if let h = handle(at: p) {
                 drag = .resize(h, selection)
                 return
@@ -217,7 +222,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             if d.tool.isFreehand {
                 if let last = d.points.last, last.distance(to: p) >= 1 { d.points.append(p) }
             } else {
-                d.end = event.modifierFlags.contains(.shift) ? constrained(from: d.start, to: p, tool: d.tool) : p
+                d.end = event.modifierFlags.contains(.shift) ? Annotation.constrained(from: d.start, to: p, tool: d.tool) : p
             }
             draft = d
         case .moveAnnotation(let id, let last):
@@ -225,6 +230,16 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             didDrag = true
             model.mutate(id) { $0.offset(by: CGVector(dx: p.x - last.x, dy: p.y - last.y)) }
             drag = .moveAnnotation(id, p)
+        case .reshape(let original, let h, let origin):
+            if !didDrag { model.checkpoint() }
+            didDrag = true
+            model.mutate(original.id) {
+                $0 = original.dragging(h, by: CGVector(dx: p.x - origin.x, dy: p.y - origin.y),
+                                       constrained: event.modifierFlags.contains(.shift))
+                // A stale pixelate/blur image would be stretched: show the placeholder until the mouse is released,
+                // as while drawing.
+                $0.effectImage = nil
+            }
         }
         layoutToolbar()
         needsDisplay = true
@@ -252,6 +267,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             draft = nil
         case .moveAnnotation(let id, _):
             if didDrag { model.mutate(id) { if $0.tool.isEffect { refreshEffect(&$0) } } }
+        case .reshape(let original, _, _):
+            if didDrag { model.mutate(original.id) { if $0.tool.isEffect { refreshEffect(&$0) } } }
         case .none, .moveSelection, .resize:
             break
         }
@@ -537,51 +554,37 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 
-    private func handlePoint(_ h: Handle, _ r: CGRect) -> CGPoint {
-        switch h {
-        case .topLeft: CGPoint(x: r.minX, y: r.minY)
-        case .top: CGPoint(x: r.midX, y: r.minY)
-        case .topRight: CGPoint(x: r.maxX, y: r.minY)
-        case .right: CGPoint(x: r.maxX, y: r.midY)
-        case .bottomRight: CGPoint(x: r.maxX, y: r.maxY)
-        case .bottom: CGPoint(x: r.midX, y: r.maxY)
-        case .bottomLeft: CGPoint(x: r.minX, y: r.maxY)
-        case .left: CGPoint(x: r.minX, y: r.midY)
-        }
-    }
-
-    private func handle(at p: CGPoint) -> Handle? {
+    private func handle(at p: CGPoint) -> RectHandle? {
         guard purpose == .region, phase == .annotating else { return nil }
-        return Handle.allCases.first { handlePoint($0, selection).distance(to: p) <= 9 }
+        return RectHandle.allCases.first { $0.point(on: selection).distance(to: p) <= 9 }
     }
 
-    private func resized(_ r: CGRect, handle: Handle, to p: CGPoint) -> CGRect {
-        var minX = r.minX, minY = r.minY, maxX = r.maxX, maxY = r.maxY
-        switch handle {
-        case .topLeft: minX = p.x; minY = p.y
-        case .top: minY = p.y
-        case .topRight: maxX = p.x; minY = p.y
-        case .right: maxX = p.x
-        case .bottomRight: maxX = p.x; maxY = p.y
-        case .bottom: maxY = p.y
-        case .bottomLeft: minX = p.x; maxY = p.y
-        case .left: minX = p.x
-        }
-        let out = CGRect(corner: CGPoint(x: minX, y: minY), CGPoint(x: maxX, y: maxY))
+    private func resized(_ r: CGRect, handle: RectHandle, to p: CGPoint) -> CGRect {
+        let (a, b) = r.corners(dragging: handle, to: p)
+        let out = CGRect(corner: a, b)
         return CGRect(x: out.minX, y: out.minY, width: max(1, out.width), height: max(1, out.height))
     }
 
-    private func constrained(from s: CGPoint, to p: CGPoint, tool: AnnotationTool) -> CGPoint {
-        let dx = p.x - s.x, dy = p.y - s.y
-        switch tool {
-        case .line, .arrow:
-            let angle = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
-            let len = hypot(dx, dy)
-            return CGPoint(x: s.x + cos(angle) * len, y: s.y + sin(angle) * len)
-        default:
-            let side = max(abs(dx), abs(dy))
-            return CGPoint(x: s.x + (dx < 0 ? -side : side), y: s.y + (dy < 0 ? -side : side))
+    /// The dashed frame around a selected annotation. Its box handles sit on it.
+    private func selectionOutline(of a: Annotation) -> CGRect { a.bounds.insetBy(dx: -5, dy: -5) }
+
+    private func handlePoint(_ h: Annotation.Handle, of a: Annotation) -> CGPoint {
+        switch h {
+        case .start: a.start
+        case .end: a.end
+        case .box(let side): side.point(on: selectionOutline(of: a))
         }
+    }
+
+    /// The handle of the selected annotation at `p`: the nearest one where several are in reach.
+    private func annotationHandle(at p: CGPoint) -> (Annotation, Annotation.Handle)? {
+        guard phase == .annotating, let a = model.selected else { return nil }
+        var best: (handle: Annotation.Handle, distance: CGFloat)?
+        for h in a.handles {
+            let d = handlePoint(h, of: a).distance(to: p)
+            if d <= 8, d < best?.distance ?? .infinity { best = (h, d) }
+        }
+        return best.map { (a, $0.handle) }
     }
 
     // MARK: Toolbar & cursor
@@ -626,18 +629,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             NSCursor.crosshair.set()
             return
         }
+        // A handle that is being dragged keeps its cursor, also where Shift takes it away from the pointer.
+        let grabbed: Annotation.Handle? = if case .reshape(_, let h, _) = drag { h } else { annotationHandle(at: m)?.1 }
+        if let grabbed {
+            cursor(for: grabbed).set()
+            return
+        }
         if let h = handle(at: m) {
-            let position: NSCursor.FrameResizePosition = switch h {
-            case .topLeft: .topLeft
-            case .top: .top
-            case .topRight: .topRight
-            case .right: .right
-            case .bottomRight: .bottomRight
-            case .bottom: .bottom
-            case .bottomLeft: .bottomLeft
-            case .left: .left
-            }
-            NSCursor.frameResize(position: position, directions: .all).set()
+            cursor(for: h).set()
             return
         }
         switch model.tool {
@@ -653,6 +652,27 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             else { NSCursor.crosshair.set() }
         default:
             NSCursor.crosshair.set()
+        }
+    }
+
+    private func cursor(for h: RectHandle) -> NSCursor {
+        let position: NSCursor.FrameResizePosition = switch h {
+        case .topLeft: .topLeft
+        case .top: .top
+        case .topRight: .topRight
+        case .right: .right
+        case .bottomRight: .bottomRight
+        case .bottom: .bottom
+        case .bottomLeft: .bottomLeft
+        case .left: .left
+        }
+        return .frameResize(position: position, directions: .all)
+    }
+
+    private func cursor(for h: Annotation.Handle) -> NSCursor {
+        switch h {
+        case .start, .end: .crosshair
+        case .box(let side): cursor(for: side)
         }
     }
 
@@ -696,8 +716,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
                 ctx.setLineWidth(1)
                 ctx.setLineDash(phase: 0, lengths: [5, 3])
-                ctx.stroke(selected.bounds.insetBy(dx: -5, dy: -5))
+                ctx.stroke(selectionOutline(of: selected))
                 ctx.restoreGState()
+                for h in selected.handles { drawHandle(at: handlePoint(h, of: selected), diameter: 8, in: ctx) }
             }
         }
 
@@ -731,17 +752,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         }
 
         if phase == .annotating, purpose == .region {
-            for h in Handle.allCases {
-                let c = handlePoint(h, selection)
-                let r = CGRect(x: c.x - 4.5, y: c.y - 4.5, width: 9, height: 9)
-                ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.withAlphaComponent(0.5).cgColor)
-                ctx.setFillColor(NSColor.white.cgColor)
-                ctx.fillEllipse(in: r)
-                ctx.setShadow(offset: .zero, blur: 0)
-                ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-                ctx.setLineWidth(1.5)
-                ctx.strokeEllipse(in: r.insetBy(dx: 1, dy: 1))
-            }
+            for h in RectHandle.allCases { drawHandle(at: h.point(on: selection), diameter: 9, in: ctx) }
         }
 
         if phase == .selecting, let m = mouse {
@@ -777,6 +788,19 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return nil  // size has no visible effect
         }
         return a
+    }
+
+    private func drawHandle(at c: CGPoint, diameter: CGFloat, in ctx: CGContext) {
+        let r = CGRect(x: c.x - diameter / 2, y: c.y - diameter / 2, width: diameter, height: diameter)
+        ctx.saveGState()
+        ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.withAlphaComponent(0.5).cgColor)
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: r)
+        ctx.setShadow(offset: .zero, blur: 0)
+        ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.strokeEllipse(in: r.insetBy(dx: 1, dy: 1))
+        ctx.restoreGState()
     }
 
     private func drawCrosshair(at m: CGPoint, in ctx: CGContext) {

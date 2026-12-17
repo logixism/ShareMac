@@ -54,6 +54,7 @@ struct AnnotationToolbar: View {
     private func help(for tool: AnnotationTool) -> String {
         let base = "\(tool.title) (\(String(tool.key).uppercased()))"
         return switch tool {
+        case .select: "\(base) · drag the handles of a selected shape to resize it"
         case .rectangle, .ellipse: "\(base) · double-click or F to fill"
         case .arrow: "\(base) · double-click or F for a solid/open head"
         case .text: "\(base) · double-click or F for a background"
