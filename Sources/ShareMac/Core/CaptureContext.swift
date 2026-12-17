@@ -10,7 +10,9 @@ struct CaptureContext {
 struct CaptureScene {
     /// Front to back.
     let windows: [WindowInfo]
-    /// The app the user was in, and its topmost window.
+    /// The topmost ordinary window of the app the user was in.
+    let activeWindow: WindowInfo?
+    /// That app, and the title of that window.
     let frontmost: CaptureContext
 
     /// Take it before ShareMac puts its own overlay in front.
@@ -18,13 +20,13 @@ struct CaptureScene {
     init(windows: [WindowInfo] = ScreenCapture.visibleWindows()) {
         self.windows = windows
         let own = ProcessInfo.processInfo.processIdentifier
-        if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != own {
-            let window = windows.first { $0.ownerPID == app.processIdentifier && $0.layer == 0 }
-            frontmost = CaptureContext(appName: app.localizedName ?? window?.ownerName ?? "", windowTitle: window?.title ?? "")
-        } else {
-            // Started from ShareMac's own menu: the app right behind it is the one the user means.
-            frontmost = windows.first { $0.layer == 0 }.map(Self.context) ?? CaptureContext()
-        }
+        // No other app in front means the capture was started from ShareMac's own menu:
+        // the window right behind it is the one the user means.
+        let app = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == own ? nil : $0 }
+        let pid = app?.processIdentifier
+        activeWindow = windows.first { $0.layer == 0 && (pid == nil || $0.ownerPID == pid) }
+        frontmost = CaptureContext(appName: app?.localizedName ?? activeWindow?.ownerName ?? "",
+                                   windowTitle: activeWindow?.title ?? "")
     }
 
     /// The topmost window under the middle of `rect` (global Cocoa coordinates), else the frontmost app.

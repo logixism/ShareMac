@@ -23,16 +23,27 @@ final class AppServices: ObservableObject {
         HotkeyCenter.shared.register(bindings)
     }
 
-    func run(_ action: HotkeyAction, delay: Double = 0) {
+    func run(_ action: HotkeyAction) {
+        let delay = action.isScreenshot ? takeDelay() : 0
         switch action {
         case .captureRegion: beginOverlay(.region, delay: delay)
         case .captureWindow: beginOverlay(.window, delay: delay)
         case .captureFullscreen: captureFullscreen(delay: delay)
+        case .captureActiveWindow: captureActiveWindow(delay: delay)
+        case .captureLastRegion: captureLastRegion(delay: delay)
         case .recordScreen:
-            if recorder.isRecording { recorder.stop() } else { beginOverlay(.recordRegion, delay: delay) }
-        case .recognizeText: beginOverlay(.ocrRegion, delay: delay)
-        case .pickColor: beginOverlay(.colorPicker, delay: delay)
+            if recorder.isRecording { recorder.stop() } else { beginOverlay(.recordRegion, delay: 0) }
+        case .recognizeText: beginOverlay(.ocrRegion, delay: 0)
+        case .pickColor: beginOverlay(.colorPicker, delay: 0)
         }
+    }
+
+    /// The screenshot delay to use now. A delay set for one capture only turns itself off here.
+    private func takeDelay() -> Double {
+        let prefs = Preferences.shared
+        let delay = Double(prefs.captureDelay)
+        if prefs.captureDelayOnce, delay > 0 { prefs.captureDelay = 0 }
+        return delay
     }
 
     // MARK: Capture flows
@@ -55,19 +66,56 @@ final class AppServices: ObservableObject {
         }
     }
 
-    private func captureFullscreen(delay: Double) {
+    /// Runs a capture that needs no overlay: countdown, permission check, error reporting.
+    private func capture(delay: Double, _ body: @escaping @MainActor (CaptureScene) async throws -> Void) {
         Task {
             if delay > 0 { await countdown(delay) }
             guard ensurePermission() else { return }
-            let scene = CaptureScene()
             do {
-                guard let display = try await ScreenCapture.freezeDisplays(only: NSScreen.withMouse).first else { return }
-                AfterCapture.process(display.image(includingCursor: Preferences.shared.showCursor), scale: display.pixelScale,
-                                     context: scene.frontmost)
+                try await body(CaptureScene())
             } catch {
                 report(error)
             }
         }
+    }
+
+    private func captureFullscreen(delay: Double) {
+        capture(delay: delay) { scene in
+            guard let display = try await ScreenCapture.freezeDisplays(only: NSScreen.withMouse).first else { return }
+            AfterCapture.process(display.image(includingCursor: Preferences.shared.showCursor), scale: display.pixelScale,
+                                 context: scene.frontmost)
+        }
+    }
+
+    private func captureActiveWindow(delay: Double) {
+        capture(delay: delay) { scene in
+            guard let window = scene.activeWindow else { throw CaptureError.noActiveWindow }
+            let (image, scale) = try await ScreenCapture.captureWindow(window.id)
+            AfterCapture.process(image, scale: scale, context: scene.context(for: window.id))
+        }
+    }
+
+    /// Captures the area of the last region capture again, without the overlay (ShareX "Last region").
+    private func captureLastRegion(delay: Double) {
+        guard let region = Preferences.shared.lastRegion,
+              let screen = NSScreen.screens.first(where: { $0.displayID == region.displayID }) else {
+            // Nothing to repeat yet, or that display is gone: let the user pick a region.
+            beginOverlay(.region, delay: delay)
+            return
+        }
+        capture(delay: delay) { scene in
+            guard let display = try await ScreenCapture.freezeDisplays(only: screen).first,
+                  let image = display.image(includingCursor: Preferences.shared.showCursor)
+                      .cropped(toPoints: region.rect, scale: display.pixelScale) else { return }
+            AfterCapture.process(image, scale: display.pixelScale,
+                                 context: scene.context(at: ScreenGeometry.global(region.rect, in: screen)))
+        }
+    }
+
+    private func rememberRegion(_ screenRect: CGRect) {
+        let center = CGPoint(x: screenRect.midX, y: screenRect.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }), let id = screen.displayID else { return }
+        Preferences.shared.lastRegion = LastRegion(displayID: id, rect: ScreenGeometry.local(screenRect, in: screen))
     }
 
     private func handle(_ outcome: OverlaySession.Outcome, purpose: CanvasView.Purpose, scene: CaptureScene) {
@@ -81,6 +129,7 @@ final class AppServices: ObservableObject {
             restoreFocus()
 
         case let .annotated(image, scale, screenRect, action):
+            rememberRegion(screenRect)
             let context = scene.context(at: screenRect)
             switch action {
             case .done:

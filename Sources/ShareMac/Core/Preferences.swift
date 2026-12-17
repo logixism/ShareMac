@@ -2,6 +2,21 @@ import AppKit
 import ServiceManagement
 import UniformTypeIdentifiers
 
+/// The area of the most recent region capture, for "Capture Last Region".
+struct LastRegion: Codable {
+    var displayID: CGDirectDisplayID
+    /// In the display's top-left-origin points.
+    var rect: CGRect
+}
+
+/// The screenshot delays on offer, in seconds; 0 is off.
+enum CaptureDelay {
+    static let choices = [0, 3, 5, 10]
+
+    static func shortTitle(_ seconds: Int) -> String { seconds == 0 ? "Off" : "\(seconds)s" }
+    static func title(_ seconds: Int) -> String { seconds == 0 ? "None" : "\(seconds) seconds" }
+}
+
 enum ImageFormat: String, CaseIterable, Codable, Identifiable {
     case png, jpeg, heic
     var id: String { rawValue }
@@ -39,6 +54,14 @@ final class Preferences: ObservableObject {
     @Published var windowShadow: Bool { didSet { defaults.set(windowShadow, forKey: "windowShadow") } }
     @Published var showMagnifier: Bool { didSet { defaults.set(showMagnifier, forKey: "showMagnifier") } }
     @Published var showCrosshair: Bool { didSet { defaults.set(showCrosshair, forKey: "showCrosshair") } }
+    /// Seconds to wait before a screenshot; 0 is off.
+    @Published var captureDelay: Int { didSet { defaults.set(captureDelay, forKey: "captureDelay") } }
+    /// Turn the delay off again after one capture.
+    @Published var captureDelayOnce: Bool { didSet { defaults.set(captureDelayOnce, forKey: "captureDelayOnce") } }
+    var lastRegion: LastRegion? {
+        get { defaults.data(forKey: "lastRegion").flatMap { try? JSONDecoder().decode(LastRegion.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastRegion") }
+    }
 
     // Files
     @Published var imageFormat: ImageFormat { didSet { defaults.set(imageFormat.rawValue, forKey: "imageFormat") } }
@@ -90,6 +113,7 @@ final class Preferences: ObservableObject {
         defaults.register(defaults: [
             "copyToClipboard": true, "saveToFile": true, "showQuickAccess": true, "playSound": true,
             "showCursor": false, "windowShadow": true, "showMagnifier": true, "showCrosshair": true,
+            "captureDelay": 0, "captureDelayOnce": true,
             "imageFormat": ImageFormat.png.rawValue, "jpegQuality": 0.9,
             "fileNamePattern": NamePattern.defaultFileName, "subfolderPattern": "", "nameIndex": 1,
             "recordingFormat": RecordingFormat.mp4.rawValue, "recordingFPS": 60,
@@ -104,6 +128,8 @@ final class Preferences: ObservableObject {
         windowShadow = defaults.bool(forKey: "windowShadow")
         showMagnifier = defaults.bool(forKey: "showMagnifier")
         showCrosshair = defaults.bool(forKey: "showCrosshair")
+        captureDelay = defaults.integer(forKey: "captureDelay")
+        captureDelayOnce = defaults.bool(forKey: "captureDelayOnce")
         imageFormat = ImageFormat(rawValue: defaults.string(forKey: "imageFormat") ?? "") ?? .png
         jpegQuality = defaults.double(forKey: "jpegQuality")
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first!

@@ -50,12 +50,14 @@ enum CaptureError: LocalizedError {
     case permissionDenied
     case noDisplay
     case windowNotFound
+    case noActiveWindow
 
     var errorDescription: String? {
         switch self {
         case .permissionDenied: "ShareMac needs Screen Recording permission. Enable it in System Settings › Privacy & Security › Screen & System Audio Recording, then try again."
         case .noDisplay: "No display is available for capture."
         case .windowNotFound: "That window is no longer available."
+        case .noActiveWindow: "There is no window to capture."
         }
     }
 }

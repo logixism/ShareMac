@@ -163,6 +163,18 @@ private struct CaptureSettings: View {
             Section("Window capture") {
                 Toggle("Include window shadow", isOn: $prefs.windowShadow)
             }
+            Section {
+                Picker("Wait before a screenshot", selection: $prefs.captureDelay) {
+                    ForEach(CaptureDelay.choices, id: \.self) { Text(CaptureDelay.title($0)).tag($0) }
+                }
+                Toggle("Turn the delay off after one capture", isOn: $prefs.captureDelayOnce)
+            } header: {
+                Text("Delay")
+            } footer: {
+                Text("Applies to region, window, full-screen, active-window and last-region captures, from the menu or a shortcut.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("Annotator keys") {
                 Text(AnnotationTool.allCases.map { "\(String($0.key).uppercased()) \($0.title)" }.joined(separator: " · "))
                     .font(.callout)

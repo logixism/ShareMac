@@ -27,15 +27,18 @@ struct MenuPanelView: View {
             }
 
             HStack(spacing: 8) {
-                Label("Delayed region", systemImage: "timer")
+                Label("Screenshot delay", systemImage: "timer")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                ForEach([3, 5, 10], id: \.self) { seconds in
-                    Button("\(seconds)s") { run(.captureRegion, delay: Double(seconds)) }
-                        .glassButtonStyle()
-                        .controlSize(.small)
+                Picker("Screenshot delay", selection: $prefs.captureDelay) {
+                    ForEach(CaptureDelay.choices, id: \.self) { Text(CaptureDelay.shortTitle($0)).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Wait before a screenshot is taken, from here or from a shortcut")
             }
 
             if !history.items.isEmpty { recent }
@@ -104,9 +107,9 @@ struct MenuPanelView: View {
         }
     }
 
-    private func run(_ action: HotkeyAction, delay: Double = 0) {
+    private func run(_ action: HotkeyAction) {
         // Let the panel disappear before the screen is frozen.
-        close { AppServices.shared.run(action, delay: delay) }
+        close { AppServices.shared.run(action) }
     }
 
     private func close(then action: @escaping () -> Void) {
@@ -184,6 +187,8 @@ extension HotkeyAction {
         case .captureRegion: "Region"
         case .captureWindow: "Window"
         case .captureFullscreen: "Full Screen"
+        case .captureActiveWindow: "Active Window"
+        case .captureLastRegion: "Last Region"
         case .recordScreen: "Record"
         case .recognizeText: "Text (OCR)"
         case .pickColor: "Color Picker"

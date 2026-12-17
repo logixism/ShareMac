@@ -74,7 +74,8 @@ struct Shortcut: Codable, Equatable, Hashable {
 
 /// Things a global hotkey can trigger.
 enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
-    case captureRegion, captureWindow, captureFullscreen, recordScreen, recognizeText, pickColor
+    case captureRegion, captureWindow, captureFullscreen, captureActiveWindow, captureLastRegion
+    case recordScreen, recognizeText, pickColor
 
     var id: String { rawValue }
 
@@ -83,6 +84,8 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .captureRegion: "Capture Region"
         case .captureWindow: "Capture Window"
         case .captureFullscreen: "Capture Full Screen"
+        case .captureActiveWindow: "Capture Active Window"
+        case .captureLastRegion: "Capture Last Region"
         case .recordScreen: "Record Screen"
         case .recognizeText: "Capture Text (OCR)"
         case .pickColor: "Screen Color Picker"
@@ -94,6 +97,8 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .captureRegion: "rectangle.dashed"
         case .captureWindow: "macwindow"
         case .captureFullscreen: "display"
+        case .captureActiveWindow: "macwindow.on.rectangle"
+        case .captureLastRegion: "repeat"
         case .recordScreen: "record.circle"
         case .recognizeText: "text.viewfinder"
         case .pickColor: "eyedropper"
@@ -106,9 +111,19 @@ enum HotkeyAction: String, CaseIterable, Codable, Identifiable {
         case .captureRegion: return Shortcut(keyCode: kVK_ANSI_4, modifiers: mods)
         case .captureWindow: return Shortcut(keyCode: kVK_ANSI_5, modifiers: mods)
         case .captureFullscreen: return Shortcut(keyCode: kVK_ANSI_3, modifiers: mods)
+        case .captureActiveWindow: return Shortcut(keyCode: kVK_ANSI_7, modifiers: mods)
+        case .captureLastRegion: return Shortcut(keyCode: kVK_ANSI_1, modifiers: mods)
         case .recordScreen: return Shortcut(keyCode: kVK_ANSI_6, modifiers: mods)
         case .recognizeText: return Shortcut(keyCode: kVK_ANSI_2, modifiers: mods)
         case .pickColor: return Shortcut(keyCode: kVK_ANSI_C, modifiers: mods)
+        }
+    }
+
+    /// Takes a still image, so the screenshot delay applies to it.
+    var isScreenshot: Bool {
+        switch self {
+        case .captureRegion, .captureWindow, .captureFullscreen, .captureActiveWindow, .captureLastRegion: true
+        case .recordScreen, .recognizeText, .pickColor: false
         }
     }
 }

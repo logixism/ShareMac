@@ -21,7 +21,9 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 - **After-capture tasks** (ShareX style): copy to clipboard, save to a folder (PNG/JPEG/HEIC), play a sound, and show a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, or show the file in Finder.
 - **File names and subfolders from patterns**, with the same codes as ShareX: `%y-%mo` as the subfolder and `%pn %t %h.%mi.%s` as the name gives `2026-12/Safari Apple 14.03.22.png`. There are codes for the date and time, the app name (`%pn`), the window title (`%t`), a counter (`%i`), random characters (`%ra{8}`) and the image size. Settings › General lists them all.
 - **History** window with thumbnails, filters and quick actions. Each capture remembers the app and window it shows, and search finds a capture by its file name, that app or window, or any text in the image (recognized on your Mac in the background, QR codes included). **Editor** for annotating any image file.
-- Global shortcuts you can change, delayed capture (3/5/10 s), launch at login, and automatic updates from GitHub releases.
+- **Capture the active window or the last region again** with one shortcut, no picking: the frontmost window, or the same area as your previous region capture (handy for taking the same shot after every change).
+- **Screenshot delay** (3/5/10 s) for every screenshot mode, from the menu or a shortcut. By default it turns itself off after one capture.
+- Global shortcuts you can change, launch at login, and automatic updates from GitHub releases.
 
 ## Default shortcuts
 
@@ -30,6 +32,8 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 | Capture region | ⌥⇧4 |
 | Capture window | ⌥⇧5 |
 | Capture full screen | ⌥⇧3 |
+| Capture active window | ⌥⇧7 |
+| Capture last region | ⌥⇧1 |
 | Record screen (press again to stop) | ⌥⇧6 |
 | Capture text (OCR) | ⌥⇧2 |
 | Color picker | ⌥⇧C |
