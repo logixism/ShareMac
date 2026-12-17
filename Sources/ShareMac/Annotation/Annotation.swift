@@ -146,9 +146,9 @@ struct Annotation: Identifiable {
     var tool: AnnotationTool
     var start: CGPoint
     var end: CGPoint
-    /// How far an arrow's shaft is bent: where its middle sits relative to the middle of the straight line, in units of
-    /// the start-to-end vector (dx along it, dy across it). Being relative, the bend turns and scales with the arrow
-    /// when an end is moved. Zero is straight.
+    /// How far a line or an arrow's shaft is bent: where its middle sits relative to the middle of the straight line,
+    /// in units of the start-to-end vector (dx along it, dy across it). Being relative, the bend turns and scales with
+    /// the line when an end is moved. Zero is straight.
     var bend = CGVector.zero
     var points: [CGPoint] = []
     var color: NSColor
@@ -166,14 +166,14 @@ struct Annotation: Identifiable {
         CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
-    /// The middle of an arrow's shaft, where its bend handle sits.
+    /// The middle of a line or an arrow's shaft, where its bend handle sits.
     var bendPoint: CGPoint {
         let v = CGVector(dx: end.x - start.x, dy: end.y - start.y)
         return CGPoint(x: (start.x + end.x) / 2 + bend.dx * v.dx - bend.dy * v.dy,
                        y: (start.y + end.y) / 2 + bend.dx * v.dy + bend.dy * v.dx)
     }
 
-    /// The shaft of a bent arrow; a straight one has none.
+    /// A bent line, or the shaft of a bent arrow; a straight one has none.
     var curve: QuadCurve? {
         bend == .zero || start == end ? nil : QuadCurve(from: start, through: bendPoint, to: end)
     }
@@ -303,21 +303,19 @@ extension Annotation {
     /// A point on a selected annotation that reshapes it when dragged.
     enum Handle {
         case start, end
-        /// The middle of an arrow's shaft: bends it.
+        /// The middle of a line or an arrow's shaft: bends it.
         case bend
         case box(RectHandle)
     }
 
-    private static let endHandles: [Handle] = [.start, .end]
-    private static let arrowHandles: [Handle] = [.start, .end, .bend]
+    private static let lineHandles: [Handle] = [.start, .end, .bend]
     private static let boxHandles = RectHandle.allCases.map(Handle.box)
 
     /// The handles the annotation shows while selected. Text and step counters are sized by the size slider, and the
     /// mouse pointer has one size.
     var handles: [Handle] {
         switch tool {
-        case .line: Self.endHandles
-        case .arrow: Self.arrowHandles
+        case .line, .arrow: Self.lineHandles
         case .rectangle, .ellipse, .spotlight, .pixelate, .blur, .smartEraser, .pen, .highlighter: Self.boxHandles
         case .select, .text, .counter, .cursor: []
         }
@@ -457,7 +455,7 @@ enum AnnotationRenderer {
         case .line:
             applyShadow(ctx)
             ctx.move(to: a.start)
-            ctx.addLine(to: a.end)
+            if let curve = a.curve { ctx.addQuadCurve(to: a.end, control: curve.control) } else { ctx.addLine(to: a.end) }
             ctx.strokePath()
         case .arrow:
             applyShadow(ctx)
@@ -623,7 +621,7 @@ enum EffectRenderer {
 
 // MARK: - Helpers
 
-/// A quadratic Bézier curve: the shaft of a bent arrow.
+/// A quadratic Bézier curve: a bent line or the shaft of a bent arrow.
 struct QuadCurve {
     let start: CGPoint, control: CGPoint, end: CGPoint
 
