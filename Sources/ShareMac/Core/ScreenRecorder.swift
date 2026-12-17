@@ -134,7 +134,7 @@ final class ScreenRecorder: NSObject, ObservableObject {
                 try? FileManager.default.removeItem(at: movie)
                 HUD.hide()
             }
-            History.shared.add(url: final, kind: .video, pixelSize: pixelSize)
+            History.shared.add(url: final, kind: .video, pixelSize: pixelSize, context: context)
             if prefs.copyToClipboard { Clipboard.copy(fileURL: final) }
             QuickAccess.show(.video(final))
         } catch {

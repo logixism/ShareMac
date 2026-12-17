@@ -83,7 +83,8 @@ enum ImageExport {
         let chosen = ImageFormat.allCases.first { $0.fileExtension == url.pathExtension.lowercased() } ?? format
         do {
             try write(image, scale: scale, to: url, format: chosen)
-            History.shared.add(url: url, kind: .image, pixelSize: CGSize(width: image.width, height: image.height))
+            History.shared.add(url: url, kind: .image, pixelSize: CGSize(width: image.width, height: image.height),
+                               context: context, image: image)
         } catch {
             NSAlert(error: error).runModal()
         }
@@ -146,7 +147,8 @@ enum AfterCapture {
         if prefs.saveToFile {
             do {
                 url = try ImageExport.saveToCaptureFolder(image, scale: scale, context: context)
-                History.shared.add(url: url!, kind: .image, pixelSize: CGSize(width: image.width, height: image.height))
+                History.shared.add(url: url!, kind: .image, pixelSize: CGSize(width: image.width, height: image.height),
+                                   context: context, image: image)
             } catch {
                 HUD.show("Couldn't save: \(error.localizedDescription)", symbol: "exclamationmark.triangle")
             }

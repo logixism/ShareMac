@@ -9,6 +9,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let canvas: CanvasView
     private let outputScale: CGFloat
     private let sourceURL: URL?
+    /// The app and window the edited capture shows, so a new copy keeps them.
+    private let context: CaptureContext
 
     static func open(image: CGImage, scale: CGFloat, sourceURL: URL?) {
         let controller = EditorWindowController(image: image, scale: scale, sourceURL: sourceURL)
@@ -22,6 +24,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private init(image: CGImage, scale: CGFloat, sourceURL: URL?) {
         self.outputScale = scale
         self.sourceURL = sourceURL
+        context = sourceURL.map(History.shared.context(for:)) ?? CaptureContext()
         let natural = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let visible = (NSScreen.withMouse ?? NSScreen.screens[0]).visibleFrame
         let fit = min(1, (visible.width * 0.9 - 40) / natural.width, (visible.height * 0.9 - 190) / natural.height)
@@ -56,13 +59,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         guard let image = canvas.renderOutput() else { return }
         switch action {
         case .done:
-            AfterCapture.process(image, scale: outputScale)
+            AfterCapture.process(image, scale: outputScale, context: context)
             close()
         case .copy:
             Clipboard.copy(image, scale: outputScale)
             HUD.show("Copied to clipboard", symbol: "doc.on.clipboard")
         case .saveAs:
-            ImageExport.saveAs(image, scale: outputScale)
+            ImageExport.saveAs(image, scale: outputScale, context: context)
         case .pin:
             PinController.show(image: image, scale: outputScale, frame: nil)
         case .ocr:

@@ -12,8 +12,8 @@ struct RecognitionResult {
 
 /// On-device OCR and QR/barcode reading via Vision.
 enum TextRecognition {
-    static func recognize(_ image: CGImage) async -> RecognitionResult {
-        await Task.detached(priority: .userInitiated) {
+    static func recognize(_ image: CGImage, priority: TaskPriority = .userInitiated) async -> RecognitionResult {
+        await Task.detached(priority: priority) {
             let textRequest = VNRecognizeTextRequest()
             textRequest.recognitionLevel = .accurate
             textRequest.usesLanguageCorrection = true

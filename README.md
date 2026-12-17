@@ -20,7 +20,7 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 - **Pin to screen.** Floating, always-on-top images. Scroll or pinch to zoom, ⌥-scroll to change opacity, drag to move, double-click or Esc to close, right-click for more.
 - **After-capture tasks** (ShareX style): copy to clipboard, save to a folder (PNG/JPEG/HEIC), play a sound, and show a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, or show the file in Finder.
 - **File names and subfolders from patterns**, with the same codes as ShareX: `%y-%mo` as the subfolder and `%pn %t %h.%mi.%s` as the name gives `2026-12/Safari Apple 14.03.22.png`. There are codes for the date and time, the app name (`%pn`), the window title (`%t`), a counter (`%i`), random characters (`%ra{8}`) and the image size. Settings › General lists them all.
-- **History** window with thumbnails, search, filters and quick actions. **Editor** for annotating any image file.
+- **History** window with thumbnails, filters and quick actions. Each capture remembers the app and window it shows, and search finds a capture by its file name, that app or window, or any text in the image (recognized on your Mac in the background, QR codes included). **Editor** for annotating any image file.
 - Global shortcuts you can change, delayed capture (3/5/10 s), launch at login, and automatic updates from GitHub releases.
 
 ## Default shortcuts

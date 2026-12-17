@@ -56,6 +56,7 @@ private struct GeneralSettings: View {
             }
             Section("Text recognition") {
                 Toggle("Show recognized text in a window", isOn: $prefs.ocrShowWindow)
+                Toggle("Make text in captures searchable in history", isOn: $prefs.historyIndexText)
             }
             Section("Files") {
                 LabeledContent("Capture folder") {

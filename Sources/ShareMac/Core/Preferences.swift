@@ -61,6 +61,7 @@ final class Preferences: ObservableObject {
 
     // OCR
     @Published var ocrShowWindow: Bool { didSet { defaults.set(ocrShowWindow, forKey: "ocrShowWindow") } }
+    @Published var historyIndexText: Bool { didSet { defaults.set(historyIndexText, forKey: "historyIndexText") } }
 
     // Hotkeys
     @Published var hotkeys: [HotkeyAction: Shortcut] {
@@ -93,7 +94,7 @@ final class Preferences: ObservableObject {
             "fileNamePattern": NamePattern.defaultFileName, "subfolderPattern": "", "nameIndex": 1,
             "recordingFormat": RecordingFormat.mp4.rawValue, "recordingFPS": 60,
             "recordSystemAudio": false, "recordMicrophone": false, "recordCursor": true,
-            "ocrShowWindow": true,
+            "ocrShowWindow": true, "historyIndexText": true,
         ])
         copyToClipboard = defaults.bool(forKey: "copyToClipboard")
         saveToFile = defaults.bool(forKey: "saveToFile")
@@ -115,6 +116,7 @@ final class Preferences: ObservableObject {
         recordMicrophone = defaults.bool(forKey: "recordMicrophone")
         recordCursor = defaults.bool(forKey: "recordCursor")
         ocrShowWindow = defaults.bool(forKey: "ocrShowWindow")
+        historyIndexText = defaults.bool(forKey: "historyIndexText")
         let stored = defaults.dictionary(forKey: "hotkeys") as? [String: Data] ?? [:]
         var keys: [HotkeyAction: Shortcut] = [:]
         for action in HotkeyAction.allCases {

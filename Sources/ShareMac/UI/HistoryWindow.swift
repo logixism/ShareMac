@@ -83,7 +83,7 @@ private struct HistoryView: View {
             case .images: item.kind == .image
             case .videos: item.kind == .video
             }
-        }.filter { search.isEmpty || $0.url.lastPathComponent.localizedCaseInsensitiveContains(search) }
+        }.filter { search.isEmpty || $0.matches(search) }
     }
 
     var body: some View {
@@ -97,14 +97,14 @@ private struct HistoryView: View {
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 16)], spacing: 16) {
-                        ForEach(items) { item in HistoryCard(item: item) }
+                        ForEach(items) { item in HistoryCard(item: item, search: search) }
                     }
                     .padding(20)
                 }
             }
         }
         .frame(minWidth: 520, minHeight: 360)
-        .searchable(text: $search, placement: .toolbar, prompt: "Search captures")
+        .searchable(text: $search, placement: .toolbar, prompt: "Search names, apps, windows and text")
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Show", selection: $filter) {
@@ -136,6 +136,8 @@ private struct HistoryView: View {
 
 private struct HistoryCard: View {
     let item: HistoryItem
+    /// The current search, to show the recognized text it matched.
+    let search: String
     @ViewState private var hovering = false
 
     var body: some View {
@@ -168,6 +170,18 @@ private struct HistoryCard: View {
                 Text("\(item.date.formatted(date: .abbreviated, time: .shortened)) · \(item.width)×\(item.height)")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                if let snippet = item.textSnippet(matching: search) {
+                    Label(snippet, systemImage: "text.magnifyingglass")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else if let source = item.source {
+                    Text(source)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .padding(.horizontal, 4)
         }
@@ -185,6 +199,9 @@ private struct HistoryCard: View {
             }
             Button("Copy File") { Clipboard.copy(fileURL: item.url) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+            if let text = item.text {
+                Button("Copy Recognized Text") { Clipboard.copy(text) }
+            }
             Divider()
             Button("Remove from History") { History.shared.remove(item, trashFile: false) }
             Button("Move to Trash", role: .destructive) { History.shared.remove(item, trashFile: true) }
