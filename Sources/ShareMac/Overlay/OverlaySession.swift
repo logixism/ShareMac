@@ -68,6 +68,7 @@ final class OverlaySession {
                 let r = ScreenGeometry.local(info.frame, in: display.screen).intersection(local)
                 return r.width > 20 && r.height > 20 ? CanvasView.WindowTarget(id: info.id, rect: r) : nil
             }
+            canvas.screenOutline = display.screen.visibleOutline
             wire(canvas, display: display)
             container.addSubview(canvas)
             window.contentView = container

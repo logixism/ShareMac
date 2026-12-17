@@ -27,6 +27,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     let purpose: Purpose
     let model = AnnotatorModel()
     var windowTargets: [WindowTarget] = []
+    /// Outline of the part of the display that shows pixels, in view coordinates, when it isn't the whole view.
+    var screenOutline: CGPath?
     /// The pointer captured with the frozen image, and its hot spot on this display (if it was here).
     var capturedCursor: CursorSnapshot?
     var cursorLocation: CGPoint?
@@ -704,9 +706,18 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if let hole, !hole.isEmpty {
             ctx.saveGState()
             if phase == .selecting, hoverTarget != nil, hole == hoverTarget?.rect {
+                // Half of a 6 pt line is clipped away, leaving a 3 pt band along the inside of the target. Where the
+                // display's own outline cuts the target short, the band follows it instead of running off the panel.
                 ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-                ctx.setLineWidth(3)
-                ctx.stroke(hole.insetBy(dx: 1.5, dy: 1.5))
+                ctx.setLineWidth(6)
+                ctx.clip(to: hole)
+                if let screenOutline {
+                    ctx.addPath(screenOutline)
+                    ctx.clip()
+                    ctx.addPath(screenOutline)
+                }
+                ctx.addRect(hole)
+                ctx.strokePath()
             } else {
                 ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.35).cgColor)
                 ctx.setLineWidth(3)

@@ -71,6 +71,20 @@ extension NSScreen {
         let p = NSEvent.mouseLocation
         return screens.first { NSMouseInRect(p, $0.frame, false) } ?? main
     }
+
+    /// The outline of the part of the display that shows pixels (rounded corners, camera housing), in this
+    /// screen's top-left-origin points. Nil when that is the whole rectangle, or when AppKit doesn't say.
+    var visibleOutline: CGPath? {
+        // AppKit knows the panel's shape but has no public API for it; without this the screen counts as a rectangle.
+        let key = "bezelPath"
+        guard responds(to: Selector(key)), let path = (value(forKey: key) as? NSBezierPath)?.cgPath, !path.isRect(nil)
+        else { return nil }
+        // Whether the path is in screen or global coordinates, its bounding box is the screen.
+        let box = path.boundingBoxOfPath
+        guard abs(box.width - frame.width) < 1, abs(box.height - frame.height) < 1 else { return nil }
+        var toLocal = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: -box.minX, ty: box.maxY)
+        return path.copy(using: &toLocal)
+    }
 }
 
 /// Converts between CoreGraphics global coordinates (top-left origin) and Cocoa (bottom-left origin).
