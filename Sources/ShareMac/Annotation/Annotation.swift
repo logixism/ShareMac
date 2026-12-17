@@ -146,6 +146,10 @@ struct Annotation: Identifiable {
     var tool: AnnotationTool
     var start: CGPoint
     var end: CGPoint
+    /// How far an arrow's shaft is bent: where its middle sits relative to the middle of the straight line, in units of
+    /// the start-to-end vector (dx along it, dy across it). Being relative, the bend turns and scales with the arrow
+    /// when an end is moved. Zero is straight.
+    var bend = CGVector.zero
     var points: [CGPoint] = []
     var color: NSColor
     var size: CGFloat
@@ -160,6 +164,18 @@ struct Annotation: Identifiable {
 
     var rect: CGRect {
         CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
+    }
+
+    /// The middle of an arrow's shaft, where its bend handle sits.
+    var bendPoint: CGPoint {
+        let v = CGVector(dx: end.x - start.x, dy: end.y - start.y)
+        return CGPoint(x: (start.x + end.x) / 2 + bend.dx * v.dx - bend.dy * v.dy,
+                       y: (start.y + end.y) / 2 + bend.dx * v.dy + bend.dy * v.dx)
+    }
+
+    /// The shaft of a bent arrow; a straight one has none.
+    var curve: QuadCurve? {
+        bend == .zero || start == end ? nil : QuadCurve(from: start, through: bendPoint, to: end)
     }
 
     var strokeWidth: CGFloat { size }
@@ -192,7 +208,7 @@ struct Annotation: Identifiable {
         case .counter:
             return CGRect(x: start.x - counterRadius, y: start.y - counterRadius, width: counterRadius * 2, height: counterRadius * 2)
         case .line, .arrow:
-            return rect.insetBy(dx: -strokeWidth * 3, dy: -strokeWidth * 3)
+            return (curve?.bounds ?? rect).insetBy(dx: -strokeWidth * 3, dy: -strokeWidth * 3)
         case .cursor:
             return cursor?.frame(at: start) ?? .zero
         default:
@@ -212,7 +228,7 @@ struct Annotation: Identifiable {
         let tolerance = max(6, strokeWidth)
         switch tool {
         case .line, .arrow:
-            return p.distance(toSegment: start, end) <= tolerance
+            return (curve?.distance(to: p) ?? p.distance(toSegment: start, end)) <= tolerance
         case .pen, .highlighter:
             let t = tool == .highlighter ? max(tolerance, strokeWidth * 2) : tolerance
             return zip(points, points.dropFirst()).contains { p.distance(toSegment: $0, $1) <= t }
@@ -287,17 +303,21 @@ extension Annotation {
     /// A point on a selected annotation that reshapes it when dragged.
     enum Handle {
         case start, end
+        /// The middle of an arrow's shaft: bends it.
+        case bend
         case box(RectHandle)
     }
 
     private static let endHandles: [Handle] = [.start, .end]
+    private static let arrowHandles: [Handle] = [.start, .end, .bend]
     private static let boxHandles = RectHandle.allCases.map(Handle.box)
 
     /// The handles the annotation shows while selected. Text and step counters are sized by the size slider, and the
     /// mouse pointer has one size.
     var handles: [Handle] {
         switch tool {
-        case .line, .arrow: Self.endHandles
+        case .line: Self.endHandles
+        case .arrow: Self.arrowHandles
         case .rectangle, .ellipse, .spotlight, .pixelate, .blur, .smartEraser, .pen, .highlighter: Self.boxHandles
         case .select, .text, .counter, .cursor: []
         }
@@ -328,6 +348,16 @@ extension Annotation {
         case .end:
             let p = CGPoint(x: end.x + d.dx, y: end.y + d.dy)
             a.end = constrained ? Self.constrained(from: start, to: p, tool: tool) : p
+        case .bend:
+            let v = CGVector(dx: end.x - start.x, dy: end.y - start.y)
+            let length2 = v.dx * v.dx + v.dy * v.dy
+            guard length2 > 0 else { break }
+            // The dragged middle relative to the middle of the straight line, then in units of `v`.
+            let from = bendPoint
+            let w = CGVector(dx: from.x + d.dx - (start.x + end.x) / 2, dy: from.y + d.dy - (start.y + end.y) / 2)
+            let across = (v.dx * w.dy - v.dy * w.dx) / length2
+            // Within a few points of the straight line the arrow snaps back to straight.
+            a.bend = abs(across) * length2.squareRoot() <= 4 ? .zero : CGVector(dx: (v.dx * w.dx + v.dy * w.dy) / length2, dy: across)
         case .box(let h):
             let box = tool.isFreehand ? pathBounds : rect
             let e = h.edges
@@ -431,7 +461,7 @@ enum AnnotationRenderer {
             ctx.strokePath()
         case .arrow:
             applyShadow(ctx)
-            drawArrow(from: a.start, to: a.end, width: a.strokeWidth, filled: a.filled, in: ctx)
+            drawArrow(from: a.start, to: a.end, curve: a.curve, width: a.strokeWidth, filled: a.filled, in: ctx)
         case .pen:
             applyShadow(ctx)
             ctx.addPath(smoothPath(a.points))
@@ -502,30 +532,39 @@ enum AnnotationRenderer {
         ctx.endTransparencyLayer()
     }
 
-    static func drawArrow(from s: CGPoint, to e: CGPoint, width: CGFloat, filled: Bool, in ctx: CGContext) {
-        let angle = atan2(e.y - s.y, e.x - s.x)
-        let length = s.distance(to: e)
+    /// `curve` is the shaft of a bent arrow from `s` to `e`; a straight one has none.
+    static func drawArrow(from s: CGPoint, to e: CGPoint, curve: QuadCurve? = nil, width: CGFloat, filled: Bool, in ctx: CGContext) {
+        let length = curve?.length ?? s.distance(to: e)
         let headLength = min(max(14, width * 4.5), length * 0.9)
+        // The shaft of a solid arrow stops this far from the tip, inside the head.
+        let neck = headLength * 0.85
+        // A curved shaft is cut where it gets that close, and the head points along the line from there to the tip, so
+        // that it sits squarely on the end of the shaft however tight the curve is.
+        let shaft = curve.map { $0.prefix(to: $0.parameter(atDistanceFromEnd: neck)) }
+        let angle = if let shaft { atan2(e.y - shaft.end.y, e.x - shaft.end.x) } else { atan2(e.y - s.y, e.x - s.x) }
         let spread: CGFloat = .pi / 7
         let left = CGPoint(x: e.x - cos(angle - spread) * headLength, y: e.y - sin(angle - spread) * headLength)
         let right = CGPoint(x: e.x - cos(angle + spread) * headLength, y: e.y - sin(angle + spread) * headLength)
         guard filled else {
             // Open head: the shaft runs to the tip and the barbs are stroked, all in one path (one shadow).
             ctx.move(to: s)
-            ctx.addLine(to: e)
+            if let curve { ctx.addQuadCurve(to: e, control: curve.control) } else { ctx.addLine(to: e) }
             ctx.move(to: left)
             ctx.addLine(to: e)
             ctx.addLine(to: right)
             ctx.strokePath()
             return
         }
-        let base = CGPoint(x: e.x - cos(angle) * headLength * 0.85, y: e.y - sin(angle) * headLength * 0.85)
         // Shaft and head (fill + stroke) are separate draws; composite them as one layer so the
         // shadow is cast once by the whole arrow instead of each part shadowing onto the others.
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
         defer { ctx.endTransparencyLayer() }
         ctx.move(to: s)
-        ctx.addLine(to: base)
+        if let shaft {
+            ctx.addQuadCurve(to: shaft.end, control: shaft.control)
+        } else {
+            ctx.addLine(to: CGPoint(x: e.x - cos(angle) * neck, y: e.y - sin(angle) * neck))
+        }
         ctx.strokePath()
         ctx.move(to: e)
         ctx.addLine(to: left)
@@ -583,6 +622,83 @@ enum EffectRenderer {
 }
 
 // MARK: - Helpers
+
+/// A quadratic Bézier curve: the shaft of a bent arrow.
+struct QuadCurve {
+    let start: CGPoint, control: CGPoint, end: CGPoint
+
+    /// The number of straight pieces the curve is measured in.
+    private static let pieces = 32
+
+    func point(at t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+                       y: u * u * start.y + 2 * u * t * control.y + t * t * end.y)
+    }
+
+    /// The part of the curve before `t`, which is a quadratic curve too.
+    func prefix(to t: CGFloat) -> QuadCurve {
+        QuadCurve(start: start, control: CGPoint(x: start.x + (control.x - start.x) * t, y: start.y + (control.y - start.y) * t),
+                  end: point(at: t))
+    }
+
+    private func forEachPiece(_ body: (CGPoint, CGPoint) -> Void) {
+        var a = start
+        for i in 1...Self.pieces {
+            let b = point(at: CGFloat(i) / CGFloat(Self.pieces))
+            body(a, b)
+            a = b
+        }
+    }
+
+    var length: CGFloat {
+        var total: CGFloat = 0
+        forEachPiece { total += $0.distance(to: $1) }
+        return total
+    }
+
+    func distance(to p: CGPoint) -> CGFloat {
+        var nearest = CGFloat.infinity
+        forEachPiece { nearest = min(nearest, p.distance(toSegment: $0, $1)) }
+        return nearest
+    }
+
+    /// The smallest rectangle around the curve.
+    var bounds: CGRect {
+        var r = CGRect(corner: start, end)
+        // The curve leaves the box around its two ends only where x or y turns around.
+        func include(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat) {
+            let d = a - 2 * b + c
+            guard d != 0 else { return }
+            let t = (a - b) / d
+            if t > 0, t < 1 { r = r.union(CGRect(origin: point(at: t), size: .zero)) }
+        }
+        include(start.x, control.x, end.x)
+        include(start.y, control.y, end.y)
+        return r
+    }
+
+    /// Where the curve is `d` away from its end, as the parameter of the first such point walking back from the end;
+    /// 0 when all of the curve is nearer than that.
+    func parameter(atDistanceFromEnd d: CGFloat) -> CGFloat {
+        guard d > 0 else { return 1 }
+        var nearer: CGFloat = 0  // the distance one piece closer to the end
+        for i in stride(from: Self.pieces - 1, through: 0, by: -1) {
+            let t = CGFloat(i) / CGFloat(Self.pieces)
+            let distance = point(at: t).distance(to: end)
+            if distance >= d { return t + (distance - d) / (distance - nearer) / CGFloat(Self.pieces) }
+            nearer = distance
+        }
+        return 0
+    }
+}
+
+extension QuadCurve {
+    /// The curve from `start` to `end` that passes through `mid` halfway.
+    init(from start: CGPoint, through mid: CGPoint, to end: CGPoint) {
+        self.init(start: start, control: CGPoint(x: 2 * mid.x - (start.x + end.x) / 2, y: 2 * mid.y - (start.y + end.y) / 2), end: end)
+    }
+}
 
 extension CGPoint {
     func distance(to p: CGPoint) -> CGFloat { hypot(x - p.x, y - p.y) }

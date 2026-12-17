@@ -572,6 +572,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         switch h {
         case .start: a.start
         case .end: a.end
+        case .bend: a.bendPoint
         case .box(let side): side.point(on: selectionOutline(of: a))
         }
     }
@@ -671,7 +672,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func cursor(for h: Annotation.Handle) -> NSCursor {
         switch h {
-        case .start, .end: .crosshair
+        case .start, .end, .bend: .crosshair
         case .box(let side): cursor(for: side)
         }
     }
@@ -718,7 +719,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 ctx.setLineDash(phase: 0, lengths: [5, 3])
                 ctx.stroke(selectionOutline(of: selected))
                 ctx.restoreGState()
-                for h in selected.handles { drawHandle(at: handlePoint(h, of: selected), diameter: 8, in: ctx) }
+                for h in selected.handles {
+                    // The bend handle is filled in, to tell it from the ones that move an end.
+                    let isBend = if case .bend = h { true } else { false }
+                    drawHandle(at: handlePoint(h, of: selected), diameter: 8, filled: isBend, in: ctx)
+                }
             }
         }
 
@@ -790,14 +795,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return a
     }
 
-    private func drawHandle(at c: CGPoint, diameter: CGFloat, in ctx: CGContext) {
+    private func drawHandle(at c: CGPoint, diameter: CGFloat, filled: Bool = false, in ctx: CGContext) {
         let r = CGRect(x: c.x - diameter / 2, y: c.y - diameter / 2, width: diameter, height: diameter)
         ctx.saveGState()
         ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.withAlphaComponent(0.5).cgColor)
-        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.setFillColor((filled ? NSColor.controlAccentColor : .white).cgColor)
         ctx.fillEllipse(in: r)
         ctx.setShadow(offset: .zero, blur: 0)
-        ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+        ctx.setStrokeColor((filled ? NSColor.white : .controlAccentColor).cgColor)
         ctx.setLineWidth(1.5)
         ctx.strokeEllipse(in: r.insetBy(dx: 1, dy: 1))
         ctx.restoreGState()
