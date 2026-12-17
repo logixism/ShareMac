@@ -150,6 +150,7 @@ enum ScreenCapture {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] else { return [] }
         let pid = ProcessInfo.processInfo.processIdentifier
+        let screens = NSScreen.screens.map(\.frame)
         return list.compactMap { info in
             guard let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let layer = info[kCGWindowLayer as String] as? Int, layer >= 0, layer < 1000,
@@ -159,7 +160,11 @@ enum ScreenCapture {
                   bounds.width > 40, bounds.height > 20
             else { return nil }
             if let alpha = info[kCGWindowAlpha as String] as? Double, alpha < 0.05 { return nil }
-            return WindowInfo(id: id, frame: ScreenGeometry.cocoaRect(fromCG: bounds),
+            let frame = ScreenGeometry.cocoaRect(fromCG: bounds)
+            // Above the ordinary windows, whatever covers a whole display is an overlay to see through (the Dock
+            // draws in one). Left in, it would sit in front of every window and be the only thing to pick.
+            if layer > 0, screens.contains(where: { frame.contains($0) }) { return nil }
+            return WindowInfo(id: id, frame: frame,
                               ownerName: info[kCGWindowOwnerName as String] as? String ?? "", ownerPID: owner,
                               title: info[kCGWindowName as String] as? String ?? "", layer: layer)
         }
