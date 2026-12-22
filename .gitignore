@@ -1,8 +1,4 @@
 .DS_Store
-.build/
 build/
-.swiftpm/
-*.xcodeproj/
-xcuserdata/
 /target/
 /.sparkle/

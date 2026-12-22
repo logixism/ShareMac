@@ -1,4 +1,4 @@
-//! What the Swift runtime and its overlays supplied: an executor, change notification, geometry, C bindings.
+//! What the app needs below AppKit: an executor, change notification, geometry, C bindings.
 
 pub mod carbon;
 pub mod crypto;
