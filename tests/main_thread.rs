@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use objc2::AnyThread;
 use objc2::rc::Retained;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_foundation::{NSData, NSDate, NSDictionary, NSRunLoop, NSString, NSUserDefaults};
 use uuid::Uuid;
 
@@ -16,9 +17,10 @@ use sharemac::core::context::CaptureContext;
 use sharemac::core::history::{History, HistoryKind};
 use sharemac::core::prefs::Preferences;
 use sharemac::core::shortcut::HotkeyAction;
-use sharemac::platform::CGSize;
 use sharemac::platform::observe::Observers;
 use sharemac::platform::task::{self, Priority, Task};
+use sharemac::platform::{CGSize, mtm};
+use sharemac::ui::{history_window, settings};
 use sharemac::upload::types::UploadResult;
 
 /// Runs the main run loop until `done`, or fails after five seconds.
@@ -248,6 +250,30 @@ fn history_finds_files_with_accents() {
     assert_eq!(items[0].remote_url.as_deref(), Some("https://x.example/a"));
 }
 
+fn switcher_follows_open_windows() {
+    let app = NSApplication::sharedApplication(mtm());
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let standalone =
+        || app.windows().iter().filter(|window| window.canBecomeMainWindow() && window.isVisible()).collect::<Vec<_>>();
+
+    settings::show(None);
+    assert_eq!(app.activationPolicy(), NSApplicationActivationPolicy::Regular);
+    history_window::show();
+    settings::show(None);
+    let windows = standalone();
+    assert_eq!(windows.len(), 2, "raising Settings should leave History independently visible");
+    windows[0].close();
+    assert_eq!(app.activationPolicy(), NSApplicationActivationPolicy::Regular);
+    windows[1].close();
+    assert_eq!(app.activationPolicy(), NSApplicationActivationPolicy::Accessory);
+
+    // History reuses its window after close.
+    history_window::show();
+    assert_eq!(app.activationPolicy(), NSApplicationActivationPolicy::Regular);
+    standalone()[0].close();
+    assert_eq!(app.activationPolicy(), NSApplicationActivationPolicy::Accessory);
+}
+
 fn main() {
     // Application Support and the settings go to a folder of this run's own. Foundation reads this when first used.
     let home = std::env::temp_dir().join(format!("sharemac-tests-{}", Uuid::new_v4()));
@@ -255,7 +281,7 @@ fn main() {
     // SAFETY: no other thread is running yet.
     unsafe { std::env::set_var("CFFIXED_USER_HOME", &home) };
 
-    let checks: [(&str, fn()); 9] = [
+    let checks: [(&str, fn()); 10] = [
         ("cancel_while_waiting", cancel_while_waiting),
         ("cancel_from_inside", cancel_from_inside),
         ("results_from_other_threads", results_from_other_threads),
@@ -265,6 +291,7 @@ fn main() {
         ("settings_are_saved_and_announced", settings_are_saved_and_announced),
         ("scripts_can_be_stopped", scripts_can_be_stopped),
         ("history_finds_files_with_accents", history_finds_files_with_accents),
+        ("switcher_follows_open_windows", switcher_follows_open_windows),
     ];
     for (name, check) in checks {
         check();

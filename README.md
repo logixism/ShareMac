@@ -43,6 +43,8 @@ A native macOS take on [ShareX](https://getsharex.com): capture the screen, anno
 | Color picker | ⌥⇧C |
 | Upload file, upload from clipboard | not set |
 
+While Settings, History, or an editor is open, use ⌘Tab to switch to ShareMac and `` ⌘` `` to cycle through its windows. Closing the last window leaves ShareMac in the menu bar only.
+
 While annotating: `V R E L A P H T N S X B D M` switch tools, F toggles fill (for the active tool or the selected shape), ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles, ellipses and erasers square. With the Select tool, double-click a text annotation to edit it.
 
 ## Workflows

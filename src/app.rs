@@ -24,7 +24,7 @@ pub fn run() {
     let mtm = mtm();
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    app.setMainMenu(Some(&main_menu(mtm)));
+    main_menu(&app);
     // The application doesn't retain its delegate; this reference lasts as long as it runs.
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -65,9 +65,14 @@ define_class!(
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
-        fn should_handle_reopen(&self, _app: &NSApplication, _has_visible_windows: bool) -> bool {
-            settings::show(None);
-            false
+        fn should_handle_reopen(&self, app: &NSApplication, _has_visible_windows: bool) -> bool {
+            // A Dock click should return to the open windows, even when they're all minimized.
+            if app.activationPolicy() == NSApplicationActivationPolicy::Regular {
+                true
+            } else {
+                settings::show(None);
+                false
+            }
         }
     }
 );
@@ -160,9 +165,10 @@ fn polyline(points: impl Iterator<Item = NSPoint>) -> Retained<NSBezierPath> {
     path
 }
 
-/// An accessory app shows no menu bar, but the menu is what gives windows and text fields their keyboard shortcuts.
+/// The menu also supplies keyboard shortcuts while ShareMac is a menu bar accessory.
 /// There is no Close item: its ⌘W would keep pinned images and the annotation canvas from handling theirs.
-fn main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
+fn main_menu(app: &NSApplication) {
+    let mtm = app.mtm();
     let command = NSEventModifierFlags::Command;
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!(""));
     add_submenu(
@@ -192,7 +198,7 @@ fn main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             Some(("Select All", sel!(selectAll:), "a", command)),
         ],
     );
-    add_submenu(
+    let windows = add_submenu(
         mtm,
         &menu,
         "Window",
@@ -203,13 +209,14 @@ fn main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             Some(("Bring All to Front", sel!(arrangeInFront:), "", command)),
         ],
     );
-    menu
+    app.setMainMenu(Some(&menu));
+    app.setWindowsMenu(Some(&windows));
 }
 
 /// Title, action, key equivalent and its modifiers; `None` is a separator.
 type MenuEntry = Option<(&'static str, Sel, &'static str, NSEventModifierFlags)>;
 
-fn add_submenu(mtm: MainThreadMarker, menu: &NSMenu, title: &str, entries: &[MenuEntry]) {
+fn add_submenu(mtm: MainThreadMarker, menu: &NSMenu, title: &str, entries: &[MenuEntry]) -> Retained<NSMenu> {
     let submenu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
     for entry in entries {
         let Some((title, action, key, modifiers)) = *entry else {
@@ -231,4 +238,5 @@ fn add_submenu(mtm: MainThreadMarker, menu: &NSMenu, title: &str, entries: &[Men
     let holder = NSMenuItem::new(mtm);
     holder.setSubmenu(Some(&submenu));
     menu.addItem(&holder);
+    submenu
 }

@@ -9,13 +9,12 @@ use objc2::runtime::{AnyObject, NSObject, ProtocolObject};
 use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAnimatablePropertyContainer, NSAnimationContext, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSBox, NSBoxType, NSCollectionView, NSCollectionViewDataSource, NSCollectionViewFlowLayout,
-    NSCollectionViewItem, NSColor, NSEvent, NSImage, NSImageView, NSIndexPathNSCollectionViewAdditions,
-    NSLayoutConstraint, NSMenu, NSMenuItem, NSModalResponse, NSNibName, NSPasteboardWriting, NSScrollView,
-    NSSearchField, NSSearchToolbarItem, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
-    NSToolbarItemGroupSelectionMode, NSToolbarItemIdentifier, NSView, NSWindow, NSWindowStyleMask,
-    NSWindowToolbarStyle,
+    NSBox, NSBoxType, NSCollectionView, NSCollectionViewDataSource, NSCollectionViewFlowLayout, NSCollectionViewItem,
+    NSColor, NSEvent, NSImage, NSImageView, NSIndexPathNSCollectionViewAdditions, NSLayoutConstraint, NSMenu,
+    NSMenuItem, NSModalResponse, NSNibName, NSPasteboardWriting, NSScrollView, NSSearchField, NSSearchToolbarItem,
+    NSStackView, NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup, NSToolbarItemGroupSelectionMode,
+    NSToolbarItemIdentifier, NSView, NSWindow, NSWindowStyleMask, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSDate, NSDateFormatter, NSEdgeInsets, NSIndexPath, NSInteger, NSObjectProtocol, NSSet,
@@ -35,13 +34,14 @@ use super::kit::controls::{
 };
 use super::kit::drag::{DragView, file_writer};
 use super::kit::glass::{Corner, container, glass};
+use super::window::AppWindow;
 use super::{pin, thumbnail};
 use crate::core::history::{History, HistoryItem, HistoryKind};
 use crate::core::prefs::Preferences;
 use crate::core::{clipboard, export, services};
 use crate::platform::geometry::rect;
 use crate::platform::observe::Subscription;
-use crate::platform::{CGPoint, CGRect, CGSize, activate_app, files, mtm};
+use crate::platform::{CGPoint, CGRect, CGSize, files, mtm};
 use crate::upload::runner::Uploads;
 
 /// The space around the grid.
@@ -73,15 +73,14 @@ thread_local! {
 }
 
 pub fn show() {
-    activate_app();
     let existing = CONTROLLER.with(|slot| slot.borrow().clone());
     if let Some(controller) = existing {
-        controller.ivars().window.makeKeyAndOrderFront(None);
+        controller.ivars().window.show();
         return;
     }
     let controller = HistoryController::new(mtm());
     CONTROLLER.with(|slot| slot.replace(Some(controller.clone())));
-    controller.ivars().window.makeKeyAndOrderFront(None);
+    controller.ivars().window.show();
     // Only now does the scroll view know how much of it the toolbar covers.
     controller.scroll_to(TOP);
 }
@@ -137,7 +136,7 @@ impl Listing {
 }
 
 struct HistoryControllerIvars {
-    window: Retained<NSWindow>,
+    window: Retained<AppWindow>,
     scroll: Retained<GridScrollView>,
     collection: Retained<NSCollectionView>,
     empty: EmptyState,
@@ -449,24 +448,9 @@ fn is_pointer_over(window: &NSWindow) -> bool {
     window.isVisible() && front == window.windowNumber()
 }
 
-fn make_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
-    let style = NSWindowStyleMask::Titled
-        | NSWindowStyleMask::Closable
-        | NSWindowStyleMask::Miniaturizable
-        | NSWindowStyleMask::Resizable
-        | NSWindowStyleMask::FullSizeContentView;
-    // SAFETY: the arguments have the declared types, and the window is not released when it closes.
-    let window = unsafe {
-        let window = NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(mtm),
-            rect(0.0, 0.0, 860.0, 600.0),
-            style,
-            NSBackingStoreType::Buffered,
-            false,
-        );
-        window.setReleasedWhenClosed(false);
-        window
-    };
+fn make_window(mtm: MainThreadMarker) -> Retained<AppWindow> {
+    let style = NSWindowStyleMask::Resizable | NSWindowStyleMask::FullSizeContentView;
+    let window = AppWindow::new(mtm, rect(0.0, 0.0, 860.0, 600.0), style);
     window.setTitle(ns_string!("Capture History"));
     window.setToolbarStyle(NSWindowToolbarStyle::Unified);
     window.setMinSize(CGSize::new(520.0, 360.0));

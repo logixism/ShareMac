@@ -7,17 +7,18 @@ use std::rc::{Rc, Weak};
 use objc2::rc::{Retained, Weak as ObjcWeak};
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSButton, NSImage, NSMenu, NSTabViewController,
-    NSTabViewControllerTabStyle, NSTabViewItem, NSTextField, NSView, NSViewController,
-    NSViewControllerTransitionOptions, NSWindow, NSWindowStyleMask, NSWindowToolbarStyle,
+    NSAutoresizingMaskOptions, NSButton, NSImage, NSMenu, NSTabViewController, NSTabViewControllerTabStyle,
+    NSTabViewItem, NSTextField, NSView, NSViewController, NSViewControllerTransitionOptions, NSWindowStyleMask,
+    NSWindowToolbarStyle,
 };
 use objc2_foundation::{NSString, ns_string};
 
 use super::kit::controls::{ButtonSpec, Font, Ink, Insets, button, fill, wrapping_label};
 use super::kit::form::{Form, Section};
 use super::kit::{Action, Binding};
+use super::window::AppWindow;
 use crate::platform::observe::{Observers, Subscription};
-use crate::platform::{CGPoint, CGRect, CGSize, activate_app, mtm, task};
+use crate::platform::{CGPoint, CGRect, CGSize, mtm, task};
 
 /// A binding to one setting, by its field name in `PrefsData`.
 macro_rules! pref {
@@ -64,19 +65,17 @@ pub fn show(tab: Option<SettingsTab>) {
     thread_local! {
         static SETTINGS: OnceCell<SettingsWindow> = const { OnceCell::new() };
     }
-    activate_app();
-    let (window, tabs) = SETTINGS.with(|settings| {
+    SETTINGS.with(|settings| {
         let settings = settings.get_or_init(|| SettingsWindow::new(mtm()));
-        (settings.window.clone(), settings.tabs.clone())
+        if let Some(tab) = tab {
+            settings.tabs.setSelectedTabViewItemIndex(tab as isize);
+        }
+        settings.window.show();
     });
-    if let Some(tab) = tab {
-        tabs.setSelectedTabViewItemIndex(tab as isize);
-    }
-    window.makeKeyAndOrderFront(None);
 }
 
 struct SettingsWindow {
-    window: Retained<NSWindow>,
+    window: Retained<AppWindow>,
     tabs: Retained<NSTabViewController>,
     _pages: Vec<Box<dyn Any>>,
 }
@@ -98,29 +97,13 @@ impl SettingsWindow {
             pages.push(page.state);
         }
 
-        let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable;
-        let window = new_window(mtm, SIZE, style);
+        let window = AppWindow::new(mtm, CGRect::new(CGPoint::ZERO, SIZE), NSWindowStyleMask::empty());
         window.setToolbarStyle(NSWindowToolbarStyle::Preference);
         window.setContentViewController(Some(&tabs));
         window.setTitle(ns_string!("ShareMac Settings"));
         window.setContentSize(SIZE);
         window.center();
         SettingsWindow { window, tabs, _pages: pages }
-    }
-}
-
-fn new_window(mtm: MainThreadMarker, size: CGSize, style: NSWindowStyleMask) -> Retained<NSWindow> {
-    // SAFETY: the arguments are valid for a window. Its owner holds it in a `Retained`, so closing must not release it.
-    unsafe {
-        let window = NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(mtm),
-            CGRect::new(CGPoint::ZERO, size),
-            style,
-            NSBackingStoreType::Buffered,
-            false,
-        );
-        window.setReleasedWhenClosed(false);
-        window
     }
 }
 

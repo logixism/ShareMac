@@ -11,3 +11,4 @@ pub mod quick_access;
 pub mod settings;
 pub mod text_result;
 pub mod thumbnail;
+mod window;

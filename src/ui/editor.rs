@@ -8,9 +8,7 @@ use std::rc::Rc;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSLayoutConstraint, NSShadow, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
-};
+use objc2_app_kit::{NSColor, NSLayoutConstraint, NSShadow, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask};
 use objc2_core_graphics::{CGImage, CGPath};
 use objc2_foundation::{NSArray, NSNotification, NSString};
 use objc2_quartz_core::kCACornerCurveContinuous;
@@ -18,6 +16,7 @@ use objc2_quartz_core::kCACornerCurveContinuous;
 use super::hud::{self, HudOptions};
 use super::kit::controls::{Insets, fill, fix_size};
 use super::pin;
+use super::window::AppWindow;
 use crate::annotation::annotation::{Annotation, AnnotationTool, AnnotatorAction};
 use crate::annotation::annotator::Annotator;
 use crate::annotation::canvas::{CanvasView, Purpose, frozen_image_view};
@@ -28,7 +27,7 @@ use crate::core::history::History;
 use crate::core::prefs::Preferences;
 use crate::core::{after_capture, clipboard, export, services};
 use crate::platform::geometry::{RectExt, rect, screen_with_mouse};
-use crate::platform::{CGPoint, CGSize, Image, activate_app, mtm, task};
+use crate::platform::{CGPoint, CGSize, Image, mtm, task};
 
 const MIN_WIDTH: f64 = 640.0;
 const SIDE_PADDING: f64 = 20.0;
@@ -79,9 +78,8 @@ pub fn open(
     });
 
     OPEN.with_borrow_mut(|open| open.push(editor));
-    activate_app();
     window.center();
-    window.makeKeyAndOrderFront(None);
+    window.show();
     window.makeFirstResponder(Some(&canvas));
 }
 
@@ -124,7 +122,7 @@ fn make_window(
     picture: &NSView,
     picture_size: CGSize,
     annotator: &Rc<Annotator>,
-) -> Retained<NSWindow> {
+) -> Retained<AppWindow> {
     // The window has room for the largest toolbar from the start, so it keeps its size when text options appear.
     let toolbar = toolbar::build(mtm, annotator, Rc::new(|| {}));
     toolbar.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -153,22 +151,7 @@ fn make_window(
         toolbar.centerXAnchor().constraintEqualToAnchor(&root.centerXAnchor()),
     ]));
 
-    let style = titled
-        | NSWindowStyleMask::Closable
-        | NSWindowStyleMask::Miniaturizable
-        | NSWindowStyleMask::FullSizeContentView;
-    // SAFETY: the window is not released when it closes, see below.
-    let window = unsafe {
-        NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(mtm),
-            frame,
-            style,
-            NSBackingStoreType::Buffered,
-            false,
-        )
-    };
-    // SAFETY: the window is owned by its `Retained` references, so closing must not release it.
-    unsafe { window.setReleasedWhenClosed(false) };
+    let window = AppWindow::new(mtm, frame, NSWindowStyleMask::FullSizeContentView);
     window.setTitlebarAppearsTransparent(true);
     window.setTitle(&NSString::from_str(title));
     window.setContentView(Some(&root));
@@ -191,7 +174,7 @@ fn largest_toolbar_size(mtm: MainThreadMarker) -> CGSize {
 }
 
 struct EditorIvars {
-    window: Retained<NSWindow>,
+    window: Retained<AppWindow>,
     output_scale: f64,
     /// The app and window the edited capture shows, so a new copy keeps them.
     context: CaptureContext,
