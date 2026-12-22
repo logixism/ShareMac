@@ -1,6 +1,6 @@
 # ShareMac
 
-A native macOS take on [ShareX](https://getsharex.com): capture the screen, annotate the frozen screenshot in place, and share it. Built with AppKit + SwiftUI and the macOS 26 Liquid Glass APIs.
+A native macOS take on [ShareX](https://getsharex.com): capture the screen, annotate the frozen screenshot in place, and share it. Built in Rust on AppKit and the macOS 26 Liquid Glass APIs.
 
 ## Features
 
@@ -75,7 +75,7 @@ After that, ShareMac updates itself with [Sparkle](https://sparkle-project.org):
 
 ## Build
 
-Requires macOS 15+ and Swift 6 (the Command Line Tools are enough, Xcode isn't needed).
+Requires macOS 15+, Rust 1.89 or newer, and the Command Line Tools (Xcode isn't needed).
 
 ```sh
 ./scripts/build-app.sh             # → build/ShareMac.app
@@ -87,4 +87,4 @@ ShareMac runs in the menu bar. The first capture asks for **Screen & System Audi
 
 On first run, the build script creates a self-signed certificate called "ShareMac Local Signing" in your login keychain and signs every build with it. Because the app's identity stays the same, macOS keeps the permission and the login item across rebuilds. The certificate only works on your Mac. To share ShareMac with other people, build with an Apple Developer ID certificate: `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build-app.sh`, then notarize the app.
 
-The app icon's source is `Resources/AppIcon.icon`, an Icon Composer document with SVG layers. After you edit it, run `swift scripts/make-icon.swift` to render `Resources/AppIcon.icns` (this needs Icon Composer for `ictool`), and commit both.
+The app icon's source is `Resources/AppIcon.icon`, an Icon Composer document with SVG layers. After you edit it, run `cargo run --example make_icon` to render `Resources/AppIcon.icns` (this needs Icon Composer for `ictool`), and commit both.

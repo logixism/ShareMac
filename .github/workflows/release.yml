@@ -34,6 +34,9 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
 
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
       - name: Build ShareMac.app
         run: VERSION="$TAG" ./scripts/build-app.sh
 
@@ -54,7 +57,7 @@ jobs:
         run: |
           # generate_appcast embeds dist/<archive name>.html as the update's release notes.
           gh api markdown -f text="$RELEASE_NOTES" -f mode=gfm -f context="$GITHUB_REPOSITORY" > "dist/ShareMac-$TAG.html"
-          echo "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+          echo "$SPARKLE_PRIVATE_KEY" | .sparkle/2.10.1/bin/generate_appcast \
             --ed-key-file - \
             --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" \
             --full-release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases" \

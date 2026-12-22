@@ -13,13 +13,13 @@ cd "$(dirname "$0")/.."
 CONFIG="${CONFIG:-release}"
 APP="build/ShareMac.app"
 
-swift build -c "$CONFIG"
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+./scripts/fetch-sparkle.sh
+if [[ "$CONFIG" == debug ]]; then cargo build --locked; else cargo build --locked --release; fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-cp "$BIN_DIR/ShareMac" "$APP/Contents/MacOS/ShareMac"
-ditto "$BIN_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+cp "target/$CONFIG/ShareMac" "$APP/Contents/MacOS/ShareMac"
+ditto .sparkle/2.10.1/Sparkle.framework "$APP/Contents/Frameworks/Sparkle.framework"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null || true)}"
 if [[ -n "$VERSION" ]]; then
@@ -28,7 +28,7 @@ if [[ -n "$VERSION" ]]; then
         -c "Set :CFBundleVersion ${VERSION#v}" "$APP/Contents/Info.plist"
 fi
 
-# Rendered from Resources/AppIcon.icon by scripts/make-icon.swift.
+# Rendered from Resources/AppIcon.icon by examples/make_icon.rs.
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then
