@@ -427,13 +427,12 @@ impl CanvasView {
     }
 
     fn annotator_changed(&self) {
+        // Out of its window the canvas is done, and the pointer is no longer its business.
+        let Some(window) = self.window() else { return };
         self.setNeedsDisplay(true);
         self.update_cursor();
         self.style_text_field();
-        if self.text_field().is_none()
-            && let Some(window) = self.window()
-            && !self.is_first_responder(&window)
-        {
+        if self.text_field().is_none() && !self.is_first_responder(&window) {
             window.makeFirstResponder(Some(self));
         }
     }
@@ -997,7 +996,7 @@ impl CanvasView {
     fn commit_text(&self) {
         let Some(field) = self.ivars().text_field.take() else { return };
         let typed = field.stringValue().to_string();
-        let text = typed.trim();
+        let text = typed.trim_matches(|c: char| c.is_whitespace() || c == '\u{200B}');
         field.removeFromSuperview();
         if !text.is_empty() {
             self.ivars().annotator.add(self.new_text(text.to_owned()));

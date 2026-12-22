@@ -117,7 +117,7 @@ impl<'a> Resolved<'a> {
             "%y" => parts.year().to_string(),
             "%yy" => pad(parts.year() % 100),
             "%mo" => pad(parts.month()),
-            "%mon" => self.date_name(ns_string!("LLLL"), &NSLocale::currentLocale()),
+            "%mon" => self.month_name(),
             "%mon2" => self.date_name(ns_string!("LLLL"), &english()),
             "%d" => pad(parts.day()),
             "%w" => self.date_name(ns_string!("cccc"), &NSLocale::currentLocale()),
@@ -142,6 +142,15 @@ impl<'a> Resolved<'a> {
             "%cn" => computer_name(),
             _ => unreachable!("{code} is not in TOKENS"),
         }
+    }
+
+    /// The month as the current locale writes it on its own; a few use something else than its plain name.
+    fn month_name(&self) -> String {
+        let formatter = NSDateFormatter::new();
+        formatter.setLocale(Some(&NSLocale::currentLocale()));
+        formatter.setCalendar(Some(&self.calendar));
+        formatter.setLocalizedDateFormatFromTemplate(ns_string!("MMMM"));
+        formatter.stringFromDate(&self.date).to_string()
     }
 
     /// The name of the month or weekday, as it is written on its own.

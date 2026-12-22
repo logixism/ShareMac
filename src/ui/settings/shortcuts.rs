@@ -28,8 +28,8 @@ use crate::platform::observe::Subscription;
 use crate::platform::{CGSize, mtm};
 use crate::ui::kit::Binding;
 use crate::ui::kit::controls::{
-    ButtonSpec, ButtonStyle, Design, Font, Ink, Insets, Weight, button, fill, fix_size, hstack, label, menu_item,
-    spacer, symbol, symbol_image,
+    ButtonSpec, ButtonStyle, Design, Font, Ink, Insets, Weight, button, fill, fix_size, flowing_label, hstack,
+    menu_item, spacer, symbol, symbol_image,
 };
 use crate::ui::kit::form::{Form, Row, Section};
 use crate::upload::destinations::Destinations;
@@ -95,7 +95,7 @@ fn workflow_row(mtm: MainThreadMarker, shown: &Workflow, trailing: &NSView, reco
     let icon = symbol(mtm, shown.action.symbol(), Font::BODY.size, Weight::Regular, Ink::Primary);
     // One width for all icons, so that the titles line up.
     fix_size(&icon, Some(20.0), None);
-    let title = label(mtm, &shown.title(), Font::BODY, Ink::Primary);
+    let title = flowing_label(mtm, &shown.title(), Font::BODY, Ink::Primary);
     let content = hstack(mtm, 6.0, &[&icon, &title, &spacer(mtm), trailing]);
     let (id, action, recorder) = (shown.id, Cell::new(shown.action), recorder.clone());
     Row::custom(&content).on_refresh(move || {
@@ -290,26 +290,22 @@ impl WorkflowEditor {
 }
 
 fn name_section(workflow: &Binding<Workflow>) -> Section {
-    let (for_keys, workflow) = (workflow.clone(), workflow.clone());
-    Section::dynamic(
+    let (source, target, prompt) = (workflow.clone(), workflow.clone(), workflow.clone());
+    let name = Binding::new(
+        move || source.get().name.unwrap_or_default(),
+        move |name| target.set(Workflow { name: Some(name), ..target.get() }),
+    );
+    let actions = || {
+        let actions = HotkeyAction::ALL.into_iter().filter(|action| action.has_tasks());
+        actions.map(|action| (action, action.title().to_owned())).collect()
+    };
+    Section::new(
         "",
-        // The prompt of the name field is the title of the action.
-        move || vec![for_keys.get().action.title().to_owned()],
-        move |_| {
-            let (source, target) = (workflow.clone(), workflow.clone());
-            let name = Binding::new(
-                move || source.get().name.unwrap_or_default(),
-                move |name| target.set(Workflow { name: Some(name), ..target.get() }),
-            );
-            let actions = || {
-                let actions = HotkeyAction::ALL.into_iter().filter(|action| action.has_tasks());
-                actions.map(|action| (action, action.title().to_owned())).collect()
-            };
-            vec![
-                Row::text("Name", workflow.get().action.title(), name),
-                Row::popup("Action", actions, lens(&workflow, |workflow| &mut workflow.action)),
-            ]
-        },
+        vec![
+            // Without a name, the workflow goes by the title of its action.
+            Row::text("Name", "", name).live_prompt(move || prompt.get().action.title()),
+            Row::popup("Action", actions, lens(workflow, |workflow| &mut workflow.action)),
+        ],
     )
 }
 

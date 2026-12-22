@@ -3,10 +3,13 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
+use std::future::poll_fn;
 use std::mem;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::task::Poll;
 
 use objc2::ClassType;
 use objc2::rc::Retained;
@@ -26,7 +29,7 @@ use crate::core::name_pattern::{self, Values};
 use crate::core::prefs::Preferences;
 use crate::core::{clipboard, export};
 use crate::platform::observe::Observers;
-use crate::platform::task::{self, Task};
+use crate::platform::task::{self, Receiver, Sender, Task};
 use crate::platform::{CGSize, Image, activate_app, files, log, mtm};
 use crate::ui::hud::{self, HudOptions};
 use crate::ui::qr_code;
@@ -48,6 +51,17 @@ pub struct Uploads {
 struct Batch {
     task: Task,
     work: Work,
+    stage: Rc<Stage>,
+}
+
+/// How far a batch of files is, for `cancel_all`.
+#[derive(Default)]
+struct Stage {
+    /// Set while the link of a finished upload is being shortened; ends just that. The file is on the server by then,
+    /// so its link still goes into the history and to the after-upload tasks.
+    stop_shortening: RefCell<Option<Sender<()>>>,
+    /// The uploads that have not started yet are off.
+    is_cancelled: Cell<bool>,
 }
 
 enum Work {
@@ -96,7 +110,7 @@ impl Uploads {
     ) {
         let pixel_size = export::pixel_size(image);
         if let Some(file) = file {
-            self.run(vec![file_job(file, context, pixel_size)], ask, completion);
+            self.run(vec![file_job(as_url_path(file), context, pixel_size)], ask, completion);
             return;
         }
         let prefs = Preferences::shared().get();
@@ -117,8 +131,13 @@ impl Uploads {
         self.run(vec![job], ask, completion);
     }
 
-    /// Uploads files from disk, one after the other. Folders are left out.
-    pub fn upload_files(self: &Rc<Self>, mut files: Vec<PathBuf>, ask: bool, completion: Completion) {
+    /// Uploads captures from disk, one after the other. Folders are left out.
+    pub fn upload_files(self: &Rc<Self>, files: Vec<PathBuf>, ask: bool, completion: Completion) {
+        self.upload_paths(files.into_iter().map(as_url_path).collect(), ask, completion);
+    }
+
+    /// Uploads files under the names that `files` spells.
+    fn upload_paths(self: &Rc<Self>, mut files: Vec<PathBuf>, ask: bool, completion: Completion) {
         files.retain(|file| fs::symlink_metadata(file).is_ok_and(|metadata| metadata.is_file()));
         if files.is_empty() {
             hud::show("Nothing to upload", "exclamationmark.triangle", HudOptions::default());
@@ -141,7 +160,7 @@ impl Uploads {
         panel.setPrompt(Some(ns_string!("Upload")));
         panel.setMessage(Some(ns_string!("Choose files to upload")));
         if panel.runModal() == NSModalResponseOK {
-            self.upload_files(panel.URLs().iter().filter_map(|url| url.to_file_path()).collect(), true, None);
+            self.upload_paths(panel.URLs().iter().filter_map(|url| files::path_of(&url)).collect(), true, None);
         }
     }
 
@@ -151,7 +170,7 @@ impl Uploads {
         let pasteboard = NSPasteboard::generalPasteboard();
         let files = copied_files(&pasteboard);
         if !files.is_empty() {
-            self.upload_files(files, true, None);
+            self.upload_paths(files, true, None);
             return;
         }
         if let Some(image) = image_data(&pasteboard) {
@@ -180,12 +199,23 @@ impl Uploads {
 
     pub fn cancel_all(&self) {
         let batches = mem::take(&mut *self.batches.borrow_mut());
-        if batches.is_empty() {
+        let mut cancelled = Vec::with_capacity(batches.len());
+        for (id, batch) in batches {
+            if let Some(stop) = batch.stage.stop_shortening.take() {
+                // This one goes on without the short link, and stops before its next upload.
+                batch.stage.is_cancelled.set(true);
+                stop.send(());
+                self.batches.borrow_mut().insert(id, batch);
+            } else {
+                cancelled.push(batch);
+            }
+        }
+        if cancelled.is_empty() {
             return;
         }
         // Dropping a batch's future cancels its request.
-        batches.values().for_each(|batch| batch.task.cancel());
-        for batch in batches.into_values() {
+        cancelled.iter().for_each(|batch| batch.task.cancel());
+        for batch in cancelled {
             match batch.work {
                 Work::Files(completion) => {
                     show_cancelled();
@@ -208,11 +238,12 @@ impl Uploads {
             complete(completion, false);
             return;
         }
-        self.start(Work::Files(completion), async move { upload_all(&jobs).await });
+        let stage = Rc::new(Stage::default());
+        self.start(Work::Files(completion), stage.clone(), async move { upload_all(&jobs, &stage).await });
     }
 
     fn shorten(self: &Rc<Self>, link: String, shortener: UploadDestination) {
-        self.start(Work::Shortening, async move {
+        self.start(Work::Shortening, Rc::default(), async move {
             hud::show("Shortening…", "link", HudOptions { duration: 60.0, ..HudOptions::default() });
             match Destinations::shared().upload(&shorten_input(&link), shortener, None).await {
                 Ok(result) => {
@@ -230,7 +261,7 @@ impl Uploads {
     }
 
     /// Runs `batch`, which returns whether every link came back.
-    fn start(self: &Rc<Self>, work: Work, batch: impl Future<Output = bool> + 'static) {
+    fn start(self: &Rc<Self>, work: Work, stage: Rc<Stage>, batch: impl Future<Output = bool> + 'static) {
         let id = self.next_id.get();
         self.next_id.set(id + 1);
         let uploads = Rc::clone(self);
@@ -244,19 +275,23 @@ impl Uploads {
             }
             uploads.changed.notify();
         });
-        self.batches.borrow_mut().insert(id, Batch { task, work });
+        self.batches.borrow_mut().insert(id, Batch { task, work, stage });
         self.changed.notify();
     }
 }
 
 /// Uploads the jobs one after the other, up to the first that fails, and does the after-upload tasks. True when every
 /// job got its link.
-async fn upload_all(jobs: &[Job]) -> bool {
+async fn upload_all(jobs: &[Job], stage: &Stage) -> bool {
     let destinations = Destinations::shared();
     let count = jobs.len();
     let mut links = Vec::with_capacity(count);
     let mut failure = None;
     for (index, job) in jobs.iter().enumerate() {
+        if stage.is_cancelled.get() {
+            show_cancelled();
+            return false;
+        }
         let Some(destination) = destinations.destination_for(job.kind) else { break };
         let title =
             if count > 1 { format!("Uploading {} of {count}…", index + 1) } else { "Uploading…".to_owned() };
@@ -277,10 +312,19 @@ async fn upload_all(jobs: &[Job]) -> bool {
         if Preferences::shared().get().shorten_link_after_upload
             && let Some(shortener) = destinations.destination_for(UploadKind::UrlShortener)
         {
-            match destinations.upload(&shorten_input(&result.url), shortener, None).await {
-                Ok(short) => result.url = short.url,
-                Err(error) => {
-                    log(&format!("couldn't shorten {}: {error}", result.url));
+            let (stop, stopped) = task::oneshot();
+            stage.stop_shortening.replace(Some(stop));
+            let input = shorten_input(&result.url);
+            let short = unless_stopped(destinations.upload(&input, shortener, None), stopped).await;
+            stage.stop_shortening.take();
+            match short {
+                Some(Ok(short)) => result.url = short.url,
+                other => {
+                    let reason = match other {
+                        Some(Err(error)) => error.to_string(),
+                        _ => "cancelled".to_owned(),
+                    };
+                    log(&format!("couldn't shorten {}: {reason}", result.url));
                     failure = Some("The link could not be shortened".to_owned());
                 }
             }
@@ -290,6 +334,23 @@ async fn upload_all(jobs: &[Job]) -> bool {
     }
     finish(&links, count, failure.as_deref());
     links.len() == count
+}
+
+/// The result of `work`, or `None` when `stopped` gets a value first.
+async fn unless_stopped<T>(work: impl Future<Output = T>, stopped: Receiver<()>) -> Option<T> {
+    let (mut work, mut stopped) = (pin!(work), pin!(stopped));
+    poll_fn(|cx| {
+        if let Poll::Ready(Some(())) = stopped.as_mut().poll(cx) {
+            return Poll::Ready(None);
+        }
+        work.as_mut().poll(cx).map(Some)
+    })
+    .await
+}
+
+/// The path as a file URL spells it, with accents taken apart. Captures are uploaded under that name.
+fn as_url_path(file: PathBuf) -> PathBuf {
+    files::path_of(&files::file_url(&file)).unwrap_or(file)
 }
 
 /// The after-upload tasks, then one message that says how it went.
@@ -351,11 +412,13 @@ fn file_job(file: PathBuf, context: CaptureContext, pixel_size: CGSize) -> Job {
     } else if conforms(text)
         && fs::metadata(&file).is_ok_and(|metadata| metadata.len() <= MAX_TEXT_BYTES)
         && let Ok(content) = fs::read_to_string(&file)
+        // Some editors start a file with a byte order mark, which is not part of the text.
+        && let content = content.strip_prefix('\u{FEFF}').unwrap_or(&content)
         && !content.is_empty()
     {
         // Text destinations (pastebins) take the content itself.
         kind = UploadKind::Text;
-        input = content;
+        input = content.to_owned();
     }
     let file_name = remote_name(&name, &context, pixel_size);
     let mime_type = mime_type(&file_name);
@@ -415,7 +478,7 @@ fn copied_files(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
     // SAFETY: NSURL can be read from a pasteboard, and the option takes a boolean number.
     let urls = unsafe { pasteboard.readObjectsForClasses_options(&classes, Some(&options)) };
     let urls = urls.iter().flat_map(|urls| urls.iter());
-    urls.filter_map(|url| url.downcast::<NSURL>().ok()?.to_file_path()).collect()
+    urls.filter_map(|url| files::path_of(&*url.downcast::<NSURL>().ok()?)).collect()
 }
 
 /// The image on the pasteboard as PNG data.

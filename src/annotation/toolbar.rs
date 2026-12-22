@@ -9,7 +9,7 @@ use objc2::runtime::{AnyObject, Bool};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSControlSize, NSControlStateValueOn, NSEvent, NSEventType,
-    NSFontAttributeName, NSGraphicsContext, NSImage, NSLayoutConstraint, NSMenu, NSSlider, NSStringDrawing,
+    NSFontAttributeName, NSGraphicsContext, NSImage, NSLayoutConstraint, NSMenu, NSMenuItem, NSSlider, NSStringDrawing,
     NSStrokeColorAttributeName, NSStrokeWidthAttributeName, NSTextField, NSView,
 };
 use objc2_core_graphics::{CGContext, CGLineCap, CGLineJoin};
@@ -24,10 +24,10 @@ use crate::platform::observe::Subscription;
 use crate::platform::{CGPoint, CGSize};
 use crate::ui::kit::Action;
 use crate::ui::kit::controls::{
-    Font, HAlign, IconButton, Ink, Insets, Weight, divider, fix_size, hstack, label, menu_item, padded, plain_button,
-    symbol, symbol_image, vstack,
+    Font, HAlign, IconButton, Ink, Insets, Weight, divider, fix_size, hstack, label, menu_item, padded, round_button,
+    round_menu_button, symbol, symbol_image, vstack,
 };
-use crate::ui::kit::glass::{Corner, container, glass};
+use crate::ui::kit::glass::{Corner, container, interactive_glass};
 
 /// Room for the glass shadow.
 const MARGIN: f64 = 14.0;
@@ -123,7 +123,8 @@ struct ToolbarIvars {
 }
 
 define_class!(
-    /// Holds the toolbar's glass and keeps clicks on it from the canvas below.
+    /// Holds the toolbar's glass and keeps clicks on it from the canvas below. A right-click does go to the canvas,
+    /// which starts over with it.
     // SAFETY: NSView has no subclassing requirements beyond those met here; Toolbar does not implement Drop.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
@@ -154,9 +155,6 @@ define_class!(
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {}
-
-        #[unsafe(method(rightMouseDown:))]
-        fn right_mouse_down(&self, _event: &NSEvent) {}
     }
 );
 
@@ -321,7 +319,7 @@ fn symbol_button(
 /// Icon buttons in a glass capsule.
 fn icon_group(mtm: MainThreadMarker, buttons: &[&NSView]) -> Retained<NSView> {
     let row = padded(mtm, &hstack(mtm, 2.0, buttons), Insets::all(5.0));
-    glass(mtm, &row, Corner::Capsule, None)
+    interactive_glass(mtm, &row, Corner::Capsule, None)
 }
 
 fn style_group(
@@ -334,7 +332,7 @@ fn style_group(
         .iter()
         .map(|swatch| {
             let color = swatch.ivars().color;
-            plain_button(mtm, swatch, &color.hex(), action(annotator, move |a| a.set_color(color)))
+            round_button(mtm, swatch, &color.hex(), action(annotator, move |a| a.set_color(color)))
         })
         .collect();
     let line = divider(mtm, true);
@@ -344,7 +342,7 @@ fn style_group(
     let mut views: Vec<&NSView> = buttons.iter().map(|button| &**button).collect();
     views.extend([&*line, &weight as &NSView, slider as &NSView]);
     let row = padded(mtm, &hstack(mtm, 6.0, &views), Insets::symmetric(10.0, 5.0));
-    glass(mtm, &row, Corner::Capsule, None)
+    interactive_glass(mtm, &row, Corner::Capsule, None)
 }
 
 /// The button that opens the font menu, and its label.
@@ -361,13 +359,14 @@ fn font_button(mtm: MainThreadMarker, annotator: &Rc<Annotator>) -> (Retained<NS
         let (annotator, face) = (annotator.clone(), face.clone());
         Rc::new(move || show_font_menu(&annotator, &face))
     };
-    (plain_button(mtm, &face, "", open_menu), text)
+    (round_menu_button(mtm, &face, "Aa", open_menu), text)
 }
 
 /// Opens the menu of typefaces below `anchor`, with a check mark at the current one.
 fn show_font_menu(annotator: &Rc<Annotator>, anchor: &NSView) {
     let mtm = anchor.mtm();
     let menu = NSMenu::new(mtm);
+    menu.addItem(&NSMenuItem::sectionHeaderWithTitle(ns_string!("Font"), mtm));
     let current = annotator.text_style().typeface;
     for typeface in Typeface::ALL {
         let pick = action(annotator, move |a| a.set_text_style(TextStyle { typeface, ..a.text_style() }));
@@ -397,10 +396,12 @@ fn actions_group(mtm: MainThreadMarker, annotator: &Rc<Annotator>) -> Retained<N
 fn done_button(mtm: MainThreadMarker, annotator: &Rc<Annotator>) -> Retained<NSView> {
     let check = symbol(mtm, "checkmark", 15.0, Weight::Bold, Ink::White);
     fix_size(&check, Some(BUTTON), Some(BUTTON));
-    let face = padded(mtm, &check, Insets::all(5.0));
-    let circle = glass(mtm, &face, Corner::Capsule, Some(&NSColor::controlAccentColor()));
-    let done = action(annotator, |a| a.perform(AnnotatorAction::Done));
-    plain_button(mtm, &circle, "Done – run after-capture tasks (↩)", done)
+    let help = "Done – run after-capture tasks (↩)";
+    let done = round_button(mtm, &check, help, action(annotator, |a| a.perform(AnnotatorAction::Done)));
+    let face = padded(mtm, &done, Insets::all(5.0));
+    let circle = interactive_glass(mtm, &face, Corner::Capsule, Some(&NSColor::controlAccentColor()));
+    circle.setToolTip(Some(&NSString::from_str(help)));
+    circle
 }
 
 struct SwatchIvars {

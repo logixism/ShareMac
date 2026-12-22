@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSAccessibility, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel};
-use objc2_foundation::{NSString, ns_string};
+use objc2_foundation::NSString;
 
 use super::{FormRef, LiveForm, Page, lens, menu_button};
 use crate::core::capture_tasks::{CaptureTasks, ClipboardContent};
@@ -128,7 +128,8 @@ pub(super) fn capture_tasks_rows(
             .subtitle(|| Some("Before the upload; \"$1\" is the file".to_owned())),
     )));
     let command = Row::text("Command", "pngquant --force --ext .png \"$1\"", lens(&tasks, |tasks| &mut tasks.script))
-        .monospaced();
+        .monospaced()
+        .no_autocorrection();
     rows.push(needs_file(command).visible({
         let (tasks, shows_more) = (tasks.clone(), shows_more.clone());
         move || shows_more.get() && tasks.get().run_script
@@ -187,13 +188,13 @@ fn more_row(
             form.refresh();
         }
     };
-    let disclosure = plain_button(mtm, &content, "", Rc::new(toggle));
-    disclosure.setAccessibilityLabel(Some(ns_string!("More tasks")));
+    let disclosure = plain_button(mtm, &content, Rc::new(toggle));
     let (tasks, shows_more) = (tasks.clone(), shows_more.clone());
     Row::custom(&disclosure).on_refresh(move || {
         let names = extras(&tasks.get(), for_recording);
         let text = if names.is_empty() { "None".to_owned() } else { names.join(", ") };
         summary.setStringValue(&NSString::from_str(&text));
+        disclosure.setAccessibilityLabel(Some(&NSString::from_str(&format!("More tasks, {text}"))));
         let direction = if shows_more.get() { "chevron.down" } else { "chevron.right" };
         chevron.setImage(symbol_image(direction, Font::CAPTION.size, Weight::Semibold).as_deref());
     })
@@ -247,5 +248,5 @@ pub(super) fn pattern_row(
     let help = "Insert a code such as the date or the window title";
     let insert =
         menu_button(mtm, |action| ButtonSpec::icon("plus.circle", help, ButtonStyle::Borderless, action), codes);
-    Row::text(title, prompt, pattern).accessory(&insert)
+    Row::text(title, prompt, pattern).accessory(&insert).no_autocorrection()
 }

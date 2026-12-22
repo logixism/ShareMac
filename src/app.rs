@@ -161,11 +161,22 @@ fn polyline(points: impl Iterator<Item = NSPoint>) -> Retained<NSBezierPath> {
 }
 
 /// An accessory app shows no menu bar, but the menu is what gives windows and text fields their keyboard shortcuts.
+/// There is no Close item: its ⌘W would keep pinned images and the annotation canvas from handling theirs.
 fn main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let command = NSEventModifierFlags::Command;
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!(""));
-    add_submenu(mtm, &menu, "ShareMac", &[Some(("Quit ShareMac", sel!(terminate:), "q", command))]);
-    add_submenu(mtm, &menu, "File", &[Some(("Close", sel!(performClose:), "w", command))]);
+    add_submenu(
+        mtm,
+        &menu,
+        "ShareMac",
+        &[
+            Some(("Hide ShareMac", sel!(hide:), "h", command)),
+            Some(("Hide Others", sel!(hideOtherApplications:), "h", command | NSEventModifierFlags::Option)),
+            Some(("Show All", sel!(unhideAllApplications:), "", command)),
+            None,
+            Some(("Quit ShareMac", sel!(terminate:), "q", command)),
+        ],
+    );
     add_submenu(
         mtm,
         &menu,
@@ -179,6 +190,17 @@ fn main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             Some(("Paste", sel!(paste:), "v", command)),
             Some(("Delete", sel!(delete:), "", command)),
             Some(("Select All", sel!(selectAll:), "a", command)),
+        ],
+    );
+    add_submenu(
+        mtm,
+        &menu,
+        "Window",
+        &[
+            Some(("Minimize", sel!(performMiniaturize:), "m", command)),
+            Some(("Zoom", sel!(performZoom:), "", command)),
+            None,
+            Some(("Bring All to Front", sel!(arrangeInFront:), "", command)),
         ],
     );
     menu

@@ -1,17 +1,17 @@
 //! Glass panel showing OCR output (and any QR/barcode payloads), already copied to the clipboard.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr;
 use std::rc::Rc;
 
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSEventModifierFlags, NSScrollView, NSTextView,
     NSTitlePosition, NSView,
 };
-use objc2_foundation::{NSString, ns_string};
+use objc2_foundation::{NSString, NSURL, ns_string};
 
 use super::kit::Action;
 use super::kit::controls::{
@@ -54,6 +54,13 @@ pub fn show(result: Recognition) {
     panel.set_on_escape(close);
     if let Some(text_view) = &text_view {
         panel.setInitialFirstResponder(Some(text_view));
+        let panel = Weak::from_retained(&panel);
+        text_view.ivars().on_empty.set(Some(Box::new(move || {
+            if let Some(panel) = panel.load() {
+                panel.makeFirstResponder(None);
+                panel.fit_to_content();
+            }
+        })));
     }
     let visible = screen.visibleFrame();
     let size = panel.frame().size;
@@ -112,7 +119,7 @@ fn text_box(mtm: MainThreadMarker, text_view: &ResultTextView) -> Retained<NSVie
     background.setTitlePosition(NSTitlePosition::NoTitle);
     background.setBorderWidth(0.0);
     background.setCornerRadius(12.0);
-    background.setFillColor(&NSColor::quaternarySystemFillColor());
+    background.setFillColor(&NSColor::windowBackgroundColor().colorWithAlphaComponent(0.35));
 
     let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), text_frame());
     scroll.setDrawsBackground(false);
@@ -124,6 +131,7 @@ fn text_box(mtm: MainThreadMarker, text_view: &ResultTextView) -> Retained<NSVie
     fix_size(&text_box, Some(WIDTH), Some(TEXT_HEIGHT));
     fill(&text_box, &background, Insets::default());
     fill(&text_box, &scroll, Insets::all(TEXT_PADDING));
+    let _ = text_view.ivars().text_box.set(Weak::from_retained(&text_box));
     text_box
 }
 
@@ -144,7 +152,9 @@ fn code_row(mtm: MainThreadMarker, code: &str) -> Retained<NSView> {
         button(mtm, ButtonSpec { small: true, ..ButtonSpec::text(title, ButtonStyle::Glass, action) })
     };
     // Codes come from anywhere, so only web addresses can be opened.
-    let open = files::web_url(code).map(|url| small("Open", Rc::new(move || files::open_url(&url))));
+    let url = NSURL::URLWithString(&NSString::from_str(code))
+        .filter(|url| url.scheme().is_some_and(|scheme| scheme.to_string().starts_with("http")));
+    let open = url.map(|url| small("Open", Rc::new(move || files::open_url(&url))));
     let text = code.to_owned();
     let copy = small("Copy", Rc::new(move || clipboard::copy_text(&text)));
 
@@ -185,14 +195,39 @@ fn footer(mtm: MainThreadMarker, text_view: Option<&ResultTextView>, codes: Vec<
     hstack(mtm, ROW_SPACING, &[&caption, &spacer(mtm), &copy_button]).into_super()
 }
 
+#[derive(Default)]
+struct ResultTextViewIvars {
+    /// Holds the text view, and goes away with the last of the text.
+    text_box: OnceCell<Weak<NSView>>,
+    /// Called once when that happened.
+    on_empty: Cell<Option<Box<dyn FnOnce()>>>,
+}
+
 define_class!(
     /// An editable plain text view that leaves Escape to its window.
     // SAFETY: NSTextView has no subclassing requirements beyond those met here; ResultTextView does not implement Drop.
     #[unsafe(super(NSTextView))]
     #[thread_kind = MainThreadOnly]
+    #[ivars = ResultTextViewIvars]
     struct ResultTextView;
 
     impl ResultTextView {
+        #[unsafe(method(didChangeText))]
+        fn did_change_text(&self) {
+            // SAFETY: calls the overridden method with its own signature.
+            let _: () = unsafe { msg_send![super(self), didChangeText] };
+            if self.string().length() > 0 {
+                return;
+            }
+            let ivars = self.ivars();
+            if let Some(text_box) = ivars.text_box.get().and_then(Weak::load) {
+                text_box.setHidden(true);
+            }
+            if let Some(on_empty) = ivars.on_empty.take() {
+                on_empty();
+            }
+        }
+
         // A text view would offer completions instead.
         #[unsafe(method(cancelOperation:))]
         fn cancel_operation(&self, sender: Option<&AnyObject>) {
@@ -207,7 +242,7 @@ define_class!(
 impl ResultTextView {
     fn new(mtm: MainThreadMarker, text: &str) -> Retained<Self> {
         let frame = text_frame();
-        let this = Self::alloc(mtm).set_ivars(());
+        let this = Self::alloc(mtm).set_ivars(ResultTextViewIvars::default());
         // SAFETY: `initWithFrame:` is an initializer of NSTextView that takes a rectangle.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         // As wide as the scroll view, and as tall as the text.

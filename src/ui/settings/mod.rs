@@ -200,7 +200,7 @@ fn note(mtm: MainThreadMarker, text: &str, font: Font, ink: Ink) -> Retained<NST
     wrapping_label(mtm, text, font, ink, NOTE_WIDTH, 0)
 }
 
-/// A button that opens a menu below itself. `spec` gets the action of the button; `menu` is called on every click.
+/// A button that opens a menu below itself. `spec` gets the action of the button; `menu` is called on every press.
 fn menu_button(
     mtm: MainThreadMarker,
     spec: impl FnOnce(Action) -> ButtonSpec,
@@ -216,7 +216,7 @@ fn menu_button(
             menu(button.mtm()).popUpMenuPositioningItem_atLocation_inView(None, corner, Some(&button));
         })
     };
-    let button = button(mtm, spec(open));
+    let button = button(mtm, ButtonSpec { opens_menu: true, ..spec(open) });
     let _ = anchor.set(ObjcWeak::from_retained(&button));
     button
 }

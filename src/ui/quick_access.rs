@@ -28,7 +28,7 @@ use super::kit::controls::{
     ButtonSpec, ButtonStyle, Font, HAlign, Insets, Weight, button, fill, fix_size, hstack, padded, palette_symbol,
     vstack,
 };
-use super::kit::drag::{DragView, DragWriter};
+use super::kit::drag::{DragView, DragWriter, file_writer};
 use super::kit::glass::{Corner, container, glass};
 use super::kit::panel::GlassPanel;
 use super::{editor, pin};
@@ -56,6 +56,8 @@ const TIMEOUT: Duration = Duration::from_secs(7);
 struct Preview {
     id: u64,
     panel: Retained<GlassPanel>,
+    /// The upload button, which only shows while there is somewhere to upload to.
+    upload: Retained<NSView>,
     /// Closes the preview; `None` while the pointer is on it.
     timer: RefCell<Option<Task>>,
     /// Loads the poster of a video.
@@ -63,6 +65,10 @@ struct Preview {
 }
 
 impl Preview {
+    fn refresh(&self) {
+        self.upload.setHidden(!Destinations::shared().can_upload());
+    }
+
     fn set_timer(&self, timer: Option<Task>) {
         let old = self.timer.replace(timer);
         if let Some(old) = old {
@@ -89,7 +95,7 @@ pub fn show(content: QuickAccessContent) {
 
     let content = Rc::new(content);
     let (thumbnail, loader) = thumbnail(mtm, &content);
-    let buttons = actions(mtm, id, &content);
+    let (buttons, upload) = actions(mtm, id, &content);
     let buttons: Vec<&NSView> = buttons.iter().map(|button| &**button).collect();
     let buttons = container(mtm, &hstack(mtm, 6.0, &buttons), 6.0);
     let column = vstack(mtm, 10.0, HAlign::Center, &[&thumbnail, &buttons]);
@@ -98,7 +104,8 @@ pub fn show(content: QuickAccessContent) {
     let panel = GlassPanel::new(mtm, &root, false);
     panel.set_on_escape(Rc::new(move || dismiss(id)));
 
-    let preview = Rc::new(Preview { id, panel, timer: RefCell::new(None), loader });
+    let preview = Rc::new(Preview { id, panel, upload, timer: RefCell::new(None), loader });
+    preview.refresh();
     PREVIEWS.with_borrow_mut(|previews| previews.push(preview.clone()));
     layout();
     preview.panel.fade_in();
@@ -124,6 +131,7 @@ fn dismiss(id: u64) {
 fn set_hovering(id: u64, hovering: bool) {
     let preview = PREVIEWS.with_borrow(|previews| previews.iter().find(|preview| preview.id == id).cloned());
     let Some(preview) = preview else { return };
+    preview.refresh();
     if hovering {
         preview.set_timer(None);
     } else {
@@ -262,27 +270,31 @@ async fn poster(movie: &Path) -> Option<Image> {
 
 /// The file to drag. An image without one is written to the temporary folder first.
 fn drag_item(content: &QuickAccessContent) -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
-    let url = match content {
-        QuickAccessContent::Image { path: Some(path), .. } | QuickAccessContent::Video(path) => files::file_url(path),
+    match content {
+        QuickAccessContent::Image { path: Some(path), .. } | QuickAccessContent::Video(path) => Some(file_writer(path)),
         QuickAccessContent::Image { image, scale, path: None } => {
             let name = export::suggested_name("png", &CaptureContext::default(), export::pixel_size(image));
             let path = files::temp_dir().join(name);
             let data = export::data(image, *scale, ImageFormat::Png, 1.0)?;
             std::fs::write(&path, data).ok()?;
-            files::file_url(&path)
+            Some(file_writer(&path))
         }
-    };
-    Some(ProtocolObject::from_retained(url))
+    }
 }
 
-fn actions(mtm: MainThreadMarker, id: u64, content: &Rc<QuickAccessContent>) -> Vec<Retained<NSView>> {
+/// The buttons of the preview, and which of them is the upload button.
+fn actions(
+    mtm: MainThreadMarker,
+    id: u64,
+    content: &Rc<QuickAccessContent>,
+) -> (Vec<Retained<NSView>>, Retained<NSView>) {
     let mut buttons = Vec::with_capacity(7);
     let mut add = |symbol: &'static str, help: &str, action: Action| {
-        buttons.push(quick_button(mtm, symbol, help, action));
+        let button = quick_button(mtm, symbol, help, action);
+        buttons.push(button.clone());
+        button
     };
-    // The upload button only shows once there is somewhere to upload to.
-    let can_upload = Destinations::shared().can_upload();
-    match &**content {
+    let upload = match &**content {
         QuickAccessContent::Image { image, scale, path } => {
             let scale = *scale;
             add("doc.on.doc", "Copy", {
@@ -314,17 +326,15 @@ fn actions(mtm: MainThreadMarker, id: u64, content: &Rc<QuickAccessContent>) -> 
                     dismiss(id);
                 })
             });
-            if can_upload {
-                add("arrow.up.circle", "Upload", {
-                    let (image, path) = (image.clone(), path.clone());
-                    Rc::new(move || {
-                        let context = path.as_deref().map(|path| History::shared().context_for(path));
-                        let context = context.unwrap_or_default();
-                        Uploads::shared().upload_capture(&image, scale, path.clone(), context, true, None);
-                        dismiss(id);
-                    })
-                });
-            }
+            let upload = add("arrow.up.circle", "Upload", {
+                let (image, path) = (image.clone(), path.clone());
+                Rc::new(move || {
+                    let context = path.as_deref().map(|path| History::shared().context_for(path));
+                    let context = context.unwrap_or_default();
+                    Uploads::shared().upload_capture(&image, scale, path.clone(), context, true, None);
+                    dismiss(id);
+                })
+            });
             match path {
                 Some(path) => add("folder", "Show in Finder", reveal_action(id, path)),
                 None => add("square.and.arrow.down", "Save As…", {
@@ -334,7 +344,8 @@ fn actions(mtm: MainThreadMarker, id: u64, content: &Rc<QuickAccessContent>) -> 
                         export::save_as(&image, scale, &CaptureContext::default());
                     })
                 }),
-            }
+            };
+            upload
         }
         QuickAccessContent::Video(path) => {
             add("play.fill", "Open", {
@@ -352,20 +363,19 @@ fn actions(mtm: MainThreadMarker, id: u64, content: &Rc<QuickAccessContent>) -> 
                     dismiss(id);
                 })
             });
-            if can_upload {
-                add("arrow.up.circle", "Upload", {
-                    let path = path.clone();
-                    Rc::new(move || {
-                        Uploads::shared().upload_files(vec![path.clone()], true, None);
-                        dismiss(id);
-                    })
-                });
-            }
+            let upload = add("arrow.up.circle", "Upload", {
+                let path = path.clone();
+                Rc::new(move || {
+                    Uploads::shared().upload_files(vec![path.clone()], true, None);
+                    dismiss(id);
+                })
+            });
             add("folder", "Show in Finder", reveal_action(id, path));
+            upload
         }
-    }
+    };
     add("xmark", "Close", Rc::new(move || dismiss(id)));
-    buttons
+    (buttons, upload)
 }
 
 fn reveal_action(id: u64, path: &Path) -> Action {

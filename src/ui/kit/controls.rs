@@ -12,21 +12,23 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, available, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityButtonRole, NSAnimatablePropertyContainer, NSBezelStyle, NSBox, NSBoxType,
-    NSButton, NSButtonType, NSCellImagePosition, NSColor, NSControl, NSControlBorderShape, NSControlSize, NSEvent,
-    NSFont, NSFontDescriptorSystemDesignMonospaced, NSFontDescriptorSystemDesignRounded,
-    NSFontDescriptorSystemDesignSerif, NSFontWeight, NSFontWeightBold, NSFontWeightHeavy, NSFontWeightMedium,
-    NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraint, NSLayoutConstraintOrientation, NSLayoutDimension, NSLayoutPriority, NSLineBreakMode,
-    NSMenuItem, NSStackView, NSStackViewDistribution, NSTextField, NSTintProminence, NSTrackingArea,
-    NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityMenuButtonRole, NSAnimatablePropertyContainer,
+    NSApplication, NSBezelStyle, NSBezierPath, NSBox, NSBoxType, NSButton, NSButtonType, NSCellImagePosition, NSColor,
+    NSControl, NSControlBorderShape, NSControlSize, NSEvent, NSEventType, NSFocusRingType, NSFont,
+    NSFontDescriptorSystemDesignMonospaced, NSFontDescriptorSystemDesignRounded, NSFontDescriptorSystemDesignSerif,
+    NSFontWeight, NSFontWeightBold, NSFontWeightHeavy, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
+    NSImage, NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute, NSLayoutConstraint,
+    NSLayoutConstraintOrientation, NSLayoutDimension, NSLayoutPriority, NSLineBreakMode, NSMenuItem, NSStackView,
+    NSStackViewDistribution, NSTextField, NSTintProminence, NSTrackingArea, NSTrackingAreaOptions,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSPoint, NSSize, NSString, ns_string};
 
 use super::Action;
 use super::glass::{Corner, FillView, glass};
 use super::panel::animate;
-use crate::platform::{CGRect, CGSize};
+use crate::platform::geometry::{PointExt, RectExt};
+use crate::platform::{CGPoint, CGRect, CGSize};
 
 /// How strongly buttons and symbols keep their own size.
 const HUG: NSLayoutPriority = 600.0;
@@ -34,6 +36,13 @@ const HUG: NSLayoutPriority = 600.0;
 const STRETCH: NSLayoutPriority = 40.0;
 /// How strongly a stack fits around its views.
 const STACK_FIT: NSLayoutPriority = 30.0;
+
+/// Seconds that hovering and pressing take to show.
+const HOVER_FADE: f64 = 0.12;
+/// Seconds that a new selection takes to show.
+const SELECTION_FADE: f64 = 0.18;
+/// The opacity of a pressed button that has no other way to show it.
+const PRESSED_ALPHA: f64 = 0.6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Weight {
@@ -195,7 +204,7 @@ pub fn wrapping_label(
 }
 
 /// Text that wraps at whatever width the layout leaves for it.
-pub(super) fn flowing_label(mtm: MainThreadMarker, text: &str, font: Font, ink: Ink) -> Retained<NSTextField> {
+pub fn flowing_label(mtm: MainThreadMarker, text: &str, font: Font, ink: Ink) -> Retained<NSTextField> {
     let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
     dress(&label, font, ink);
     label.setSelectable(false);
@@ -458,6 +467,8 @@ pub struct ButtonSpec {
     pub help: String,
     /// Key equivalent, e.g. "\r" or "\u{1b}"; empty for none.
     pub key: &'static str,
+    /// Acts on the press instead of the release, so that one drag can open the menu and pick from it.
+    pub opens_menu: bool,
     pub action: Action,
 }
 
@@ -474,6 +485,7 @@ impl ButtonSpec {
             label_size: None,
             help: String::new(),
             key: "",
+            opens_menu: false,
             action,
         }
     }
@@ -489,7 +501,7 @@ impl ButtonSpec {
     }
 }
 
-/// A button. It accepts the first mouse click in an inactive window and never takes the keyboard focus.
+/// A button. It accepts the first mouse click in an inactive window.
 pub fn button(mtm: MainThreadMarker, spec: ButtonSpec) -> Retained<NSButton> {
     let has_glass = available!(macos = 26.0);
     let is_glass = matches!(spec.style, ButtonStyle::Glass | ButtonStyle::Prominent);
@@ -506,6 +518,7 @@ pub fn button(mtm: MainThreadMarker, spec: ButtonSpec) -> Retained<NSButton> {
 
     let this = ActionButton::alloc(mtm).set_ivars(ActionButtonIvars {
         action: spec.action,
+        opens_menu: spec.opens_menu,
         label: spec.label_size.map(|(width, height)| CGSize::new(width, height)),
         is_circle,
         padding,
@@ -576,7 +589,6 @@ pub fn button(mtm: MainThreadMarker, spec: ButtonSpec) -> Retained<NSButton> {
 
 /// Makes a button its own target.
 fn connect(button: &NSButton) {
-    button.setRefusesFirstResponder(true);
     // SAFETY: a target is not retained, and both button classes implement `runAction:`.
     unsafe {
         button.setTarget(Some(button));
@@ -586,6 +598,7 @@ fn connect(button: &NSButton) {
 
 struct ActionButtonIvars {
     action: Action,
+    opens_menu: bool,
     label: Option<CGSize>,
     is_circle: bool,
     /// The space between the label and the edge, on each side.
@@ -628,22 +641,49 @@ define_class!(
             }
         }
 
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            if !self.ivars().opens_menu {
+                // SAFETY: calls the overridden method with its own signature.
+                let _: () = unsafe { msg_send![super(self), mouseDown: event] };
+            } else if self.isEnabled() {
+                let this = self.retain();
+                this.highlight(true);
+                // Returns once the menu is closed.
+                this.run();
+                this.highlight(false);
+            }
+        }
+
         #[unsafe(method(runAction:))]
         fn run_action(&self, _sender: Option<&AnyObject>) {
-            keep_for_event(self);
-            let action = self.ivars().action.clone();
-            action();
+            self.run();
         }
     }
 );
+
+impl ActionButton {
+    fn run(&self) {
+        keep_for_event(self);
+        let action = self.ivars().action.clone();
+        action();
+    }
+}
 
 /// Keeps `object` alive until the current event has been handled, because its own action may be what drops it.
 pub(super) fn keep_for_event<T: Message>(object: &T) {
     let _ = Retained::autorelease_ptr(object.retain());
 }
 
-/// A glass button with any content in it, stretched to the width it is given.
-pub fn tile(mtm: MainThreadMarker, content: &NSView, radius: f64, help: &str, action: Action) -> Retained<NSView> {
+/// A glass button with any content in it, stretched to the width it is given. VoiceOver reads `name`.
+pub fn tile(
+    mtm: MainThreadMarker,
+    content: &NSView,
+    radius: f64,
+    name: &str,
+    help: &str,
+    action: Action,
+) -> Retained<NSView> {
     const PADDING: CGSize = CGSize::new(12.0, 4.0);
     /// Pulls the edges in around the content; weaker than the content's own size.
     const FIT: NSLayoutPriority = 150.0;
@@ -665,16 +705,54 @@ pub fn tile(mtm: MainThreadMarker, content: &NSView, radius: f64, help: &str, ac
         with_priority(top.constraintEqualToAnchor_constant(&inner_top, PADDING.height), FIT),
     ]);
     let surface = glass(mtm, &inner, Corner::Radius(radius), None);
-    PressView::new(mtm, &surface, Some(highlight), help, action).into_super()
+    let kind = PressKind { takes_focus: true, radius, ..PressKind::default() };
+    let tile = PressView::new(mtm, &surface, Some(highlight), kind, action);
+    tile.setToolTip(Some(&NSString::from_str(help)));
+    tile.setAccessibilityLabel(Some(&NSString::from_str(name)));
+    tile.setAccessibilityHelp(Some(&NSString::from_str(help)));
+    tile.into_super()
 }
 
-/// `content` as a button without decoration.
-pub fn plain_button(mtm: MainThreadMarker, content: &NSView, help: &str, action: Action) -> Retained<NSView> {
-    PressView::new(mtm, content, None, help, action).into_super()
+/// `content` as a button without decoration. The caller gives it an accessibility label.
+pub fn plain_button(mtm: MainThreadMarker, content: &NSView, action: Action) -> Retained<NSView> {
+    let kind = PressKind { takes_focus: true, radius: 4.0, ..PressKind::default() };
+    PressView::new(mtm, content, None, kind, action).into_super()
+}
+
+/// `content` as a button that only takes clicks inside its circle, and never the keyboard focus.
+pub fn round_button(mtm: MainThreadMarker, content: &NSView, help: &str, action: Action) -> Retained<NSView> {
+    let button = PressView::new(mtm, content, None, PressKind { is_round: true, ..PressKind::default() }, action);
+    let help = NSString::from_str(help);
+    button.setToolTip(Some(&help));
+    button.setAccessibilityLabel(Some(&help));
+    button.into_super()
+}
+
+/// Like `round_button`, for an action that opens a menu: it runs on the press. VoiceOver reads `name`.
+pub fn round_menu_button(mtm: MainThreadMarker, content: &NSView, name: &str, open: Action) -> Retained<NSView> {
+    let kind = PressKind { is_round: true, opens_menu: true, ..PressKind::default() };
+    let button = PressView::new(mtm, content, None, kind, open);
+    button.setAccessibilityLabel(Some(&NSString::from_str(name)));
+    // SAFETY: the constant is immutable.
+    button.setAccessibilityRole(Some(unsafe { NSAccessibilityMenuButtonRole }));
+    button.into_super()
+}
+
+#[derive(Clone, Copy, Default)]
+struct PressKind {
+    /// Only the circle inside the view takes clicks.
+    is_round: bool,
+    /// Acts on the press instead of the release.
+    opens_menu: bool,
+    /// Can be reached with Tab when macOS has keyboard navigation turned on.
+    takes_focus: bool,
+    /// The corners of the focus ring.
+    radius: f64,
 }
 
 struct PressViewIvars {
     action: Action,
+    kind: PressKind,
     content: Retained<NSView>,
     /// Shows hovering and pressing; without one, pressing dims the content.
     highlight: Option<Retained<FillView>>,
@@ -695,7 +773,8 @@ define_class!(
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
             // SAFETY: calls the overridden method with its own signature.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            hit.map(|_| self.retain().into_super())
+            hit.filter(|_| !self.ivars().kind.is_round || circle_takes(self, point))
+                .map(|_| self.retain().into_super())
         }
 
         #[unsafe(method(acceptsFirstMouse:))]
@@ -711,19 +790,59 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, _event: &NSEvent) {
             self.set_pressed(true);
+            if self.ivars().kind.opens_menu {
+                let this = self.retain();
+                // Returns once the menu is closed.
+                this.run_action();
+                this.set_pressed(false);
+            }
         }
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
-            self.set_pressed(self.is_under(event));
+            if !self.ivars().kind.opens_menu {
+                self.set_pressed(self.is_under(event));
+            }
         }
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
-            self.set_pressed(false);
-            if self.is_under(event) {
-                self.run_action();
+            if !self.ivars().kind.opens_menu {
+                self.set_pressed(false);
+                if self.is_under(event) {
+                    self.run_action();
+                }
             }
+        }
+
+        // Clicks don't move the focus; only Tab does.
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            let app = NSApplication::sharedApplication(self.mtm());
+            self.ivars().kind.takes_focus
+                && app.isFullKeyboardAccessEnabled()
+                && app.currentEvent().is_none_or(|event| event.r#type() != NSEventType::LeftMouseDown)
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            if event.charactersIgnoringModifiers().is_some_and(|keys| keys.to_string() == " ") {
+                self.run_action();
+            } else {
+                // SAFETY: calls the overridden method with its own signature.
+                let _: () = unsafe { msg_send![super(self), keyDown: event] };
+            }
+        }
+
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_bounds(&self) -> CGRect {
+            self.bounds()
+        }
+
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring(&self) {
+            let radius = self.ivars().kind.radius;
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(self.bounds(), radius, radius).fill();
         }
 
         #[unsafe(method(mouseEntered:))]
@@ -751,11 +870,12 @@ impl PressView {
         mtm: MainThreadMarker,
         content: &NSView,
         highlight: Option<Retained<FillView>>,
-        help: &str,
+        kind: PressKind,
         action: Action,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(PressViewIvars {
             action,
+            kind,
             content: content.retain(),
             highlight,
             hovering: Cell::new(false),
@@ -766,20 +886,18 @@ impl PressView {
         this.setTranslatesAutoresizingMaskIntoConstraints(false);
         fill(&this, content, Insets::default());
         track_hover(&this);
-        this.setAccessibilityElement(true);
-        // SAFETY: the constant is immutable.
-        this.setAccessibilityRole(Some(unsafe { NSAccessibilityButtonRole }));
-        if !help.is_empty() {
-            let help = NSString::from_str(help);
-            this.setToolTip(Some(&help));
-            this.setAccessibilityLabel(Some(&help));
-        }
+        this.setFocusRingType(NSFocusRingType::Exterior);
+        be_button(&this);
         this
     }
 
     fn is_under(&self, event: &NSEvent) -> bool {
         let point = self.convertPoint_fromView(event.locationInWindow(), None);
-        self.mouse_inRect(point, self.bounds())
+        if self.ivars().kind.is_round {
+            is_in_circle(self.bounds(), point)
+        } else {
+            self.mouse_inRect(point, self.bounds())
+        }
     }
 
     fn set_pressed(&self, pressed: bool) {
@@ -799,8 +917,9 @@ impl PressView {
                     (false, true) => 0.07,
                     (false, false) => 0.0,
                 },
+                HOVER_FADE,
             ),
-            None => fade(&ivars.content, if pressed { 0.6 } else { 1.0 }),
+            None => dim_pressed(&ivars.content, pressed),
         }
     }
 
@@ -811,15 +930,41 @@ impl PressView {
     }
 }
 
-fn fade(view: &NSView, alpha: f64) {
-    animate(0.12, None, || view.animator().setAlphaValue(alpha));
+fn fade(view: &NSView, alpha: f64, duration: f64) {
+    animate(duration, None, || view.animator().setAlphaValue(alpha));
+}
+
+/// Shows that the button whose content is `view` is pressed, or no longer is.
+pub(super) fn dim_pressed(view: &NSView, pressed: bool) {
+    fade(view, if pressed { PRESSED_ALPHA } else { 1.0 }, HOVER_FADE);
+}
+
+/// Presents `view` to VoiceOver as a button. The view implements `accessibilityPerformPress`.
+pub(super) fn be_button(view: &NSView) {
+    view.setAccessibilityElement(true);
+    // SAFETY: the constant is immutable.
+    view.setAccessibilityRole(Some(unsafe { NSAccessibilityButtonRole }));
+}
+
+fn is_in_circle(bounds: CGRect, point: CGPoint) -> bool {
+    let center = CGPoint::new(bounds.mid_x(), bounds.mid_y());
+    point.distance(center) <= bounds.width().min(bounds.height()) / 2.0
+}
+
+/// Whether `point`, as `hitTest:` gets it, is in the circle inside `view`.
+fn circle_takes(view: &NSView, point: CGPoint) -> bool {
+    // SAFETY: the superview is retained right away.
+    let superview = unsafe { view.superview() };
+    is_in_circle(view.bounds(), view.convertPoint_fromView(point, superview.as_deref()))
 }
 
 /// Sends `mouseEntered:` and `mouseExited:` to `view`, also while the app is in the background.
 pub(super) fn track_hover(view: &NSView) {
-    let options = NSTrackingAreaOptions::MouseEnteredAndExited
-        | NSTrackingAreaOptions::ActiveAlways
-        | NSTrackingAreaOptions::InVisibleRect;
+    track(view, NSTrackingAreaOptions::MouseEnteredAndExited);
+}
+
+fn track(view: &NSView, events: NSTrackingAreaOptions) {
+    let options = events | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
     // SAFETY: the owner is the view that holds the area, and there is no user info.
     let area = unsafe {
         NSTrackingArea::initWithRect_options_owner_userInfo(view.mtm().alloc(), CGRect::ZERO, options, Some(view), None)
@@ -849,10 +994,12 @@ pub struct IconButtonIvars {
     icon: Retained<NSImageView>,
     selected: Cell<bool>,
     hovering: Cell<bool>,
+    pressed: Cell<bool>,
 }
 
 define_class!(
-    /// A round toolbar button: 30×30 pt, highlighted under the pointer, filled with the accent color when selected.
+    /// A round toolbar button: 30×30 pt, highlighted under the pointer, filled with the accent color when selected. It
+    /// never takes the keyboard focus.
     // SAFETY: NSButton has no subclassing requirements beyond those met here; IconButton does not implement Drop.
     #[unsafe(super(NSButton))]
     #[thread_kind = MainThreadOnly]
@@ -864,7 +1011,7 @@ define_class!(
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
             // SAFETY: calls the overridden method with its own signature.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            hit.map(|_| self.retain().into_super().into_super().into_super())
+            hit.filter(|_| circle_takes(self, point)).map(|_| self.retain().into_super().into_super().into_super())
         }
 
         #[unsafe(method(acceptsFirstMouse:))]
@@ -876,26 +1023,46 @@ define_class!(
         fn change_enabled(&self, enabled: bool) {
             // SAFETY: calls the overridden method with its own signature.
             let _: () = unsafe { msg_send![super(self), setEnabled: enabled] };
-            self.update_look();
+            self.update_look(HOVER_FADE);
+        }
+
+        // NSButton would follow the mouse in a loop of its own, without a way to show the press.
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {
+            self.set_pressed(self.isEnabled());
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.set_pressed(self.isEnabled() && self.is_under(event));
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            self.set_pressed(false);
+            if self.isEnabled() && self.is_under(event) {
+                self.run();
+            }
         }
 
         #[unsafe(method(mouseEntered:))]
-        fn mouse_entered(&self, _event: &NSEvent) {
-            self.ivars().hovering.set(true);
-            self.update_look();
+        fn mouse_entered(&self, event: &NSEvent) {
+            self.set_hovering(self.is_under(event));
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.set_hovering(self.is_under(event));
         }
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
-            self.ivars().hovering.set(false);
-            self.update_look();
+            self.set_hovering(false);
         }
 
         #[unsafe(method(runAction:))]
         fn run_action(&self, _sender: Option<&AnyObject>) {
-            keep_for_event(self);
-            let action = self.ivars().action.clone();
-            action();
+            self.run();
         }
     }
 );
@@ -911,9 +1078,11 @@ impl IconButton {
             icon: image_view(mtm, Some(icon)),
             selected: Cell::new(false),
             hovering: Cell::new(false),
+            pressed: Cell::new(false),
         });
         // SAFETY: `init` is NSButton's initializer.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        this.setRefusesFirstResponder(true);
         this.setButtonType(NSButtonType::MomentaryPushIn);
         this.setTitle(ns_string!(""));
         this.setBordered(false);
@@ -931,9 +1100,31 @@ impl IconButton {
         this.setToolTip(Some(&help));
         this.setAccessibilityLabel(Some(&help));
         connect(&this);
-        track_hover(&this);
-        this.update_look();
+        track(&this, NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::MouseMoved);
+        this.update_look(0.0);
         this
+    }
+
+    fn run(&self) {
+        keep_for_event(self);
+        let action = self.ivars().action.clone();
+        action();
+    }
+
+    fn is_under(&self, event: &NSEvent) -> bool {
+        is_in_circle(self.bounds(), self.convertPoint_fromView(event.locationInWindow(), None))
+    }
+
+    fn set_hovering(&self, hovering: bool) {
+        if self.ivars().hovering.replace(hovering) != hovering {
+            self.update_look(HOVER_FADE);
+        }
+    }
+
+    fn set_pressed(&self, pressed: bool) {
+        if self.ivars().pressed.replace(pressed) != pressed {
+            self.update_look(HOVER_FADE);
+        }
     }
 
     pub fn set_icon(&self, icon: &NSImage) {
@@ -942,16 +1133,20 @@ impl IconButton {
 
     pub fn set_selected(&self, selected: bool) {
         if self.ivars().selected.replace(selected) != selected {
-            self.update_look();
+            self.update_look(SELECTION_FADE);
         }
     }
 
-    fn update_look(&self) {
+    fn update_look(&self, duration: f64) {
         let ivars = self.ivars();
         let enabled = self.isEnabled();
         let selected = ivars.selected.get();
         ivars.icon.setContentTintColor(Some(&if selected { Ink::White } else { Ink::Primary }.color()));
-        self.setAlphaValue(if enabled { 1.0 } else { 0.35 });
+        self.setAlphaValue(match (enabled, ivars.pressed.get()) {
+            (false, _) => 0.35,
+            (true, true) => PRESSED_ALPHA,
+            (true, false) => 1.0,
+        });
         // A circle that fades out keeps the color it had.
         let opacity = if selected {
             ivars.circle.set_color(Ink::Tint.color());
@@ -962,7 +1157,7 @@ impl IconButton {
         } else {
             0.0
         };
-        fade(&ivars.circle, opacity);
+        fade(&ivars.circle, opacity, duration);
     }
 }
 

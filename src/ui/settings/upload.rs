@@ -9,20 +9,19 @@ use objc2::rc::{Retained, Weak as ObjcWeak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSModalResponse, NSModalResponseOK, NSOpenPanel,
-    NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardURLReadingFileURLsOnlyKey, NSView, NSWindow, NSWindowStyleMask,
+    NSBackingStoreType, NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSModalResponse, NSModalResponseOK,
+    NSOpenPanel, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeURL, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSArray, NSData, NSDataReadingOptions, NSDictionary, NSNumber, NSObjectProtocol, NSString, NSURL, NSURLComponents,
-    ns_string,
+    NSArray, NSData, NSDataReadingOptions, NSObjectProtocol, NSString, NSURL, NSURLComponents, ns_string,
 };
 use objc2_uniform_type_identifiers::{UTType, UTTypeJSON};
 
 use super::after_capture::pattern_row;
-use super::{LiveForm, Page, controller, lens, new_window, note, release_later};
+use super::{LiveForm, Page, controller, lens, note, release_later};
 use crate::core::prefs::Preferences;
 use crate::error::AppError;
-use crate::platform::{self, CGSize};
+use crate::platform::{self, CGPoint, CGRect, CGSize};
 use crate::ui::kit::controls::{
     ButtonSpec, ButtonStyle, Font, HAlign, Ink, Insets, button, divider, fill, hstack, padded, spacer, vstack,
 };
@@ -177,12 +176,14 @@ impl UploadPage {
             let remove = ButtonSpec::icon("trash", "Remove this uploader", ButtonStyle::Borderless, Rc::new(remove));
             let summary = summary(&entry.uploader);
             rows.push(
-                Row::info(&entry.uploader.display_name(), &button(mtm, remove)).subtitle(move || Some(summary.clone())),
+                Row::info(&entry.uploader.display_name(), &button(mtm, remove))
+                    .wrapping_title()
+                    .subtitle(move || Some(summary.clone())),
             );
         }
         if let Some((name, host)) = bucket {
             let edit = ButtonSpec::text("Edit…", ButtonStyle::Standard, self.action(UploadPage::edit_bucket));
-            rows.push(Row::info(&name, &button(mtm, edit)).subtitle(move || Some(host.clone())));
+            rows.push(Row::info(&name, &button(mtm, edit)).wrapping_title().subtitle(move || Some(host.clone())));
         }
 
         let import = self.action(UploadPage::choose_uploaders);
@@ -263,24 +264,62 @@ fn read_uploader(file: &NSURL) -> Result<CustomUploader, AppError> {
     Ok(CustomUploader::from_sxcu(&data.to_vec())?)
 }
 
+define_class!(
+    /// A sheet that Escape closes.
+    // SAFETY: NSWindow has no subclassing requirements beyond those met here; SheetWindow does not implement Drop.
+    #[unsafe(super(NSWindow))]
+    #[thread_kind = MainThreadOnly]
+    struct SheetWindow;
+
+    impl SheetWindow {
+        #[unsafe(method(cancelOperation:))]
+        fn cancel_operation(&self, _sender: Option<&AnyObject>) {
+            self.end();
+        }
+    }
+);
+
+impl SheetWindow {
+    fn new(mtm: MainThreadMarker, size: CGSize) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: this is NSWindow's designated initializer, with arguments of the declared types. The owner holds the
+        // window in a `Retained`, so closing must not release it.
+        unsafe {
+            let this: Retained<Self> = msg_send![
+                super(this),
+                initWithContentRect: CGRect::new(CGPoint::ZERO, size),
+                styleMask: NSWindowStyleMask::Titled,
+                backing: NSBackingStoreType::Buffered,
+                defer: false
+            ];
+            this.setReleasedWhenClosed(false);
+            this
+        }
+    }
+
+    fn end(&self) {
+        if let Some(parent) = self.sheetParent() {
+            parent.endSheet(self);
+        }
+    }
+}
+
 /// Sheet with the S3 bucket: where it is, the keys, and how its links look.
 struct BucketSheet {
-    window: Retained<NSWindow>,
+    window: Retained<SheetWindow>,
     _form: LiveForm,
 }
 
 impl BucketSheet {
     fn new(mtm: MainThreadMarker) -> Self {
-        let window = new_window(mtm, SHEET_SIZE, NSWindowStyleMask::Titled);
+        let window = SheetWindow::new(mtm, SHEET_SIZE);
         let form = LiveForm::new(mtm, &[&Destinations::shared().changed], |_| bucket_sections(mtm));
 
         let dismiss = {
             let window = ObjcWeak::from_retained(&window);
             move || {
-                if let Some(window) = window.load()
-                    && let Some(parent) = window.sheetParent()
-                {
-                    parent.endSheet(&window);
+                if let Some(window) = window.load() {
+                    window.end();
                 }
             }
         };
@@ -327,15 +366,17 @@ fn bucket_sections(mtm: MainThreadMarker) -> Vec<Section> {
                     "Endpoint",
                     "https://s3.eu-central-1.amazonaws.com",
                     lens(&bucket, |config| &mut config.endpoint),
-                ),
-                Row::text("Region", "us-east-1 (auto for R2)", lens(&bucket, |config| &mut config.region)),
-                Row::text("Bucket", "", lens(&bucket, |config| &mut config.bucket)),
+                )
+                .no_autocorrection(),
+                Row::text("Region", "us-east-1 (auto for R2)", lens(&bucket, |config| &mut config.region))
+                    .no_autocorrection(),
+                Row::text("Bucket", "", lens(&bucket, |config| &mut config.bucket)).no_autocorrection(),
             ],
         ),
         Section::new(
             "",
             vec![
-                Row::text("Access key ID", "", lens(&bucket, |config| &mut config.access_key_id)),
+                Row::text("Access key ID", "", lens(&bucket, |config| &mut config.access_key_id)).no_autocorrection(),
                 Row::secure_text("Secret access key", secret),
             ],
         )
@@ -348,7 +389,8 @@ fn bucket_sections(mtm: MainThreadMarker) -> Vec<Section> {
                     "Public address",
                     "https://cdn.example.com",
                     lens(&bucket, |config| &mut config.public_base_url),
-                ),
+                )
+                .no_autocorrection(),
                 Row::toggle("Path-style addresses", lens(&bucket, |config| &mut config.use_path_style))
                     .subtitle(|| Some("endpoint/bucket/file instead of bucket.endpoint/file".to_owned())),
                 Row::toggle("Make uploads public", lens(&bucket, |config| &mut config.public_read_acl))
@@ -363,7 +405,7 @@ struct DropViewIvars {
 }
 
 define_class!(
-    /// Takes files that are dropped anywhere on its content.
+    /// Takes files, and links to files, that are dropped anywhere on its content.
     // SAFETY: NSView has no subclassing requirements beyond those met here; DropView does not implement Drop.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
@@ -377,16 +419,12 @@ define_class!(
     unsafe impl NSDraggingDestination for DropView {
         #[unsafe(method(draggingEntered:))]
         fn dragging_entered(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
-            if files_on(&sender.draggingPasteboard()).is_empty() {
-                NSDragOperation::None
-            } else {
-                NSDragOperation::Copy
-            }
+            if urls_on(&sender.draggingPasteboard()).is_empty() { NSDragOperation::None } else { NSDragOperation::Copy }
         }
 
         #[unsafe(method(performDragOperation:))]
         fn perform_drag_operation(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
-            let files = files_on(&sender.draggingPasteboard());
+            let files = urls_on(&sender.draggingPasteboard());
             let accepts = !files.is_empty();
             if accepts {
                 (self.ivars().dropped)(files);
@@ -406,19 +444,16 @@ impl DropView {
         // SAFETY: `init` is NSView's initializer.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         fill(&this, content, Insets::default());
-        // SAFETY: the constant is valid for the life of the process.
-        this.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
+        // SAFETY: the constants are valid for the life of the process.
+        let types = unsafe { [NSPasteboardTypeFileURL, NSPasteboardTypeURL] };
+        this.registerForDraggedTypes(&NSArray::from_slice(&types));
         this
     }
 }
 
-fn files_on(pasteboard: &NSPasteboard) -> Vec<Retained<NSURL>> {
-    let files_only: Retained<AnyObject> = NSNumber::numberWithBool(true).into();
-    // SAFETY: NSURL can be read from a pasteboard, and the option takes a boolean number.
-    let objects = unsafe {
-        let options = NSDictionary::from_slices(&[NSPasteboardURLReadingFileURLsOnlyKey], &[&*files_only]);
-        pasteboard.readObjectsForClasses_options(&NSArray::from_slice(&[NSURL::class()]), Some(&options))
-    };
+fn urls_on(pasteboard: &NSPasteboard) -> Vec<Retained<NSURL>> {
+    // SAFETY: NSURL can be read from a pasteboard, and there are no options.
+    let objects = unsafe { pasteboard.readObjectsForClasses_options(&NSArray::from_slice(&[NSURL::class()]), None) };
     let Some(objects) = objects else { return Vec::new() };
     objects.iter().filter_map(|object| object.downcast::<NSURL>().ok()).collect()
 }

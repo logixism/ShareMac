@@ -35,9 +35,33 @@ impl Corner {
 
 /// `content` on a glass background of the same size. The result is laid out with constraints and hugs `content`.
 pub fn glass(mtm: MainThreadMarker, content: &NSView, corner: Corner, tint: Option<&NSColor>) -> Retained<NSView> {
+    make_glass(mtm, content, corner, tint, false)
+}
+
+/// Like `glass`, for a background of controls: it responds to the pointer where macOS can do that.
+pub fn interactive_glass(
+    mtm: MainThreadMarker,
+    content: &NSView,
+    corner: Corner,
+    tint: Option<&NSColor>,
+) -> Retained<NSView> {
+    make_glass(mtm, content, corner, tint, true)
+}
+
+fn make_glass(
+    mtm: MainThreadMarker,
+    content: &NSView,
+    corner: Corner,
+    tint: Option<&NSColor>,
+    is_interactive: bool,
+) -> Retained<NSView> {
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
     if available!(macos = 26.0) {
         let glass = NSGlassEffectView::new(mtm);
+        if is_interactive && available!(macos = 27.0) {
+            // SAFETY: the property exists since macOS 27 and is a BOOL.
+            let _: () = unsafe { msg_send![&*glass, setEffectIsInteractive: true] };
+        }
         glass.setTintColor(tint);
         glass.setContentView(Some(content));
         let host = GlassHost::new(mtm, corner, Surface::Glass(glass.clone()));

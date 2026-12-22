@@ -10,18 +10,21 @@ use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_cl
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAnimatablePropertyContainer, NSAnimationContext, NSAutoresizingMaskOptions,
     NSBackingStoreType, NSBox, NSBoxType, NSCollectionView, NSCollectionViewDataSource, NSCollectionViewFlowLayout,
-    NSCollectionViewItem, NSColor, NSImage, NSImageView, NSIndexPathNSCollectionViewAdditions, NSLayoutConstraint,
-    NSMenu, NSMenuItem, NSModalResponse, NSNibName, NSPasteboardWriting, NSScrollView, NSSearchField,
-    NSSearchToolbarItem, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSCollectionViewItem, NSColor, NSEvent, NSImage, NSImageView, NSIndexPathNSCollectionViewAdditions,
+    NSLayoutConstraint, NSMenu, NSMenuItem, NSModalResponse, NSNibName, NSPasteboardWriting, NSScrollView,
+    NSSearchField, NSSearchToolbarItem, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
     NSToolbarItemGroupSelectionMode, NSToolbarItemIdentifier, NSView, NSWindow, NSWindowStyleMask,
     NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSDate, NSDateFormatter, NSEdgeInsets, NSIndexPath, NSInteger, NSObjectProtocol, NSSet,
-    NSString, ns_string,
+    NSString, NSValue, ns_string,
 };
-use objc2_quartz_core::{CAMediaTimingFunction, kCACornerCurveContinuous, kCAMediaTimingFunctionEaseOut};
+use objc2_quartz_core::{
+    CABasicAnimation, CAMediaTiming, CAMediaTimingFunction, CATransform3D, NSValueCATransform3DAdditions,
+    kCACornerCurveContinuous, kCAFillModeForwards, kCAMediaTimingFunctionEaseOut,
+};
 use uuid::Uuid;
 
 use super::hud::{self, HudOptions};
@@ -30,7 +33,7 @@ use super::kit::controls::{
     ButtonSpec, ButtonStyle, Font, HAlign, Ink, Insets, Weight, button, fill, fix_size, hstack, label, menu_item,
     palette_symbol, path_label, symbol, vstack, wrapping_label,
 };
-use super::kit::drag::DragView;
+use super::kit::drag::{DragView, file_writer};
 use super::kit::glass::{Corner, container, glass};
 use super::{pin, thumbnail};
 use crate::core::history::{History, HistoryItem, HistoryKind};
@@ -302,10 +305,9 @@ impl HistoryController {
         toolbar.setDelegate(Some(ProtocolObject::from_ref(&*this)));
         window.setToolbar(Some(&toolbar));
 
-        if !window.setFrameUsingName(ns_string!(AUTOSAVE_NAME)) {
-            window.center();
-        }
+        // Brings back the size; the window always opens in the middle of the screen.
         window.setFrameAutosaveName(ns_string!(AUTOSAVE_NAME));
+        window.center();
 
         let weak = Weak::from_retained(&this);
         let changes = History::shared().changed.subscribe(move || {
@@ -418,6 +420,15 @@ impl HistoryController {
         let position = if previous.shown.is_empty() { TOP } else { ivars.scroll.contentView().bounds().origin };
         ivars.collection.reloadData();
         self.scroll_to(position);
+        // Another card may have moved under a pointer that stays where it is, which AppKit doesn't report.
+        if !is_pointer_over(&ivars.window) {
+            return;
+        }
+        for cell in ivars.collection.visibleItems() {
+            if let Some(card) = cell.downcast_ref::<HistoryCell>().and_then(|cell| cell.ivars().get()) {
+                card.set_hovering(card.is_under_pointer());
+            }
+        }
     }
 
     /// Scrolls to `position`, or as close to it as the content allows.
@@ -430,6 +441,12 @@ impl HistoryController {
         clip.scrollToPoint(allowed.origin);
         ivars.scroll.reflectScrolledClipView(&clip);
     }
+}
+
+/// Whether the pointer is on `window`, and not on another one in front of it.
+fn is_pointer_over(window: &NSWindow) -> bool {
+    let front = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(NSEvent::mouseLocation(), 0, window.mtm());
+    window.isVisible() && front == window.windowNumber()
 }
 
 fn make_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
@@ -651,6 +668,8 @@ impl HistoryCell {
 /// The item in a card.
 struct Shown {
     item: HistoryItem,
+    /// The search the item was found with.
+    search: String,
     /// An upload can outlive its local copy; the file actions only make sense while that is there.
     has_file: bool,
 }
@@ -773,7 +792,7 @@ impl Card {
 
     fn show(&self, item: &HistoryItem, search: &str) {
         let mtm = self.body.mtm();
-        let shown = Rc::new(Shown { item: item.clone(), has_file: item.exists() });
+        let shown = Rc::new(Shown { item: item.clone(), search: search.to_owned(), has_file: item.exists() });
         let previous = self.shown.replace(Some(shown.clone()));
         let has_file = shown.has_file;
         let same_picture = previous.as_ref().is_some_and(|old| old.has_file == has_file && old.item.path == item.path);
@@ -811,7 +830,18 @@ impl Card {
         }
     }
 
+    fn is_under_pointer(&self) -> bool {
+        let Some(window) = self.body.window() else { return false };
+        let point = self.body.convertPoint_fromView(window.mouseLocationOutsideOfEventStream(), None);
+        self.body.mouse_inRect(point, self.body.visibleRect())
+    }
+
     fn set_hovering(&self, hovering: bool) {
+        // The file may have been deleted, or put back, outside the app.
+        let outdated = self.shown.borrow().clone().filter(|shown| shown.has_file != shown.item.exists());
+        if let Some(shown) = outdated {
+            self.show(&shown.item, &shown.search);
+        }
         if hovering {
             let shown = self.shown.borrow().clone();
             let has_buttons = self.buttons.borrow().is_some();
@@ -820,7 +850,7 @@ impl Card {
             {
                 let buttons = self.add_buttons(&shown);
                 buttons.setAlphaValue(0.0);
-                fade(&buttons, 1.0, None);
+                fade(&buttons, true, None);
             }
             return;
         }
@@ -828,7 +858,7 @@ impl Card {
         if let Some(buttons) = buttons {
             let leaving = buttons.clone();
             let done = RcBlock::new(move || leaving.removeFromSuperview());
-            fade(&buttons, 0.0, Some(&done));
+            fade(&buttons, false, Some(&done));
         }
     }
 
@@ -871,32 +901,60 @@ fn make_placeholder(mtm: MainThreadMarker) -> Retained<NSView> {
     view
 }
 
-fn fade(view: &NSView, alpha: f64, then: Option<&DynBlock<dyn Fn()>>) {
+/// Fades the buttons in while they grow to their size, or the other way around.
+fn fade(view: &NSView, appears: bool, then: Option<&DynBlock<dyn Fn()>>) {
+    const DURATION: f64 = 0.15;
+    const SMALL: f64 = 0.95;
+
+    // SAFETY: the constant is immutable.
+    let ease_out = CAMediaTimingFunction::functionWithName(unsafe { kCAMediaTimingFunctionEaseOut });
     NSAnimationContext::beginGrouping();
     let context = NSAnimationContext::currentContext();
-    context.setDuration(0.15);
-    // SAFETY: the constant is immutable.
-    let ease_out = unsafe { kCAMediaTimingFunctionEaseOut };
-    context.setTimingFunction(Some(&CAMediaTimingFunction::functionWithName(ease_out)));
+    context.setDuration(DURATION);
+    context.setTimingFunction(Some(&ease_out));
     if then.is_some() {
         context.setCompletionHandler(then);
     }
-    view.animator().setAlphaValue(alpha);
+    view.animator().setAlphaValue(if appears { 1.0 } else { 0.0 });
     NSAnimationContext::endGrouping();
+
+    view.setWantsLayer(true);
+    // SAFETY: the superview is retained right away.
+    if let Some(card) = unsafe { view.superview() } {
+        card.layoutSubtreeIfNeeded();
+    }
+    let Some(layer) = view.layer() else { return };
+    let size = view.bounds().size;
+    // The layer of a view scales around its corner; the offset makes that its center.
+    let offset = (1.0 - SMALL) / 2.0;
+    let small = CATransform3D::new_scale(SMALL, SMALL, 1.0).concat(CATransform3D::new_translation(
+        size.width * offset,
+        size.height * offset,
+        0.0,
+    ));
+    let full = CATransform3D::new_scale(1.0, 1.0, 1.0);
+    let (from, to) = if appears { (small, full) } else { (full, small) };
+    let scale = CABasicAnimation::animationWithKeyPath(Some(ns_string!("transform")));
+    scale.setDuration(DURATION);
+    scale.setTimingFunction(Some(&ease_out));
+    // SAFETY: the key path takes transforms, and the constant is immutable.
+    unsafe {
+        scale.setFromValue(Some(&NSValue::valueWithCATransform3D(from)));
+        scale.setToValue(Some(&NSValue::valueWithCATransform3D(to)));
+        // Disappearing buttons stay small until they are removed.
+        scale.setFillMode(kCAFillModeForwards);
+    }
+    scale.setRemovedOnCompletion(appears);
+    layer.addAnimation_forKey(&scale, Some(ns_string!("scale")));
 }
 
 /// "Dec 22, 2025 at 1:40 PM · 800×600"
 fn details(item: &HistoryItem) -> String {
-    thread_local! {
-        static FORMATTER: Retained<NSDateFormatter> = {
-            let formatter = NSDateFormatter::new();
-            // The medium date style has no month name in some languages.
-            formatter.setLocalizedDateFormatFromTemplate(ns_string!("yMMMdjmm"));
-            formatter
-        };
-    }
-    let date = NSDate::dateWithTimeIntervalSince1970(item.date);
-    let date = FORMATTER.with(|formatter| formatter.stringFromDate(&date));
+    // Not kept, because the region, time zone and 24-hour setting can change while the app runs.
+    let formatter = NSDateFormatter::new();
+    // The medium date style has no month name in some languages.
+    formatter.setLocalizedDateFormatFromTemplate(ns_string!("yMMMdjmm"));
+    let date = formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(item.date));
     if item.width > 0 { format!("{date} · {}×{}", item.width, item.height) } else { date.to_string() }
 }
 
@@ -992,7 +1050,7 @@ impl Shown {
     /// The file, or the link when there is no local copy.
     fn pasteboard_writer(&self) -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
         if self.has_file {
-            return Some(ProtocolObject::from_retained(files::file_url(&self.item.file())));
+            return Some(file_writer(&self.item.file()));
         }
         self.item.remote_url.as_deref().map(|link| ProtocolObject::from_retained(NSString::from_str(link)))
     }

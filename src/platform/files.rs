@@ -44,6 +44,11 @@ pub fn file_url(path: &Path) -> Retained<NSURL> {
     NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
 }
 
+/// The path of the file at `url`, spelled as the URL has it. `to_file_path` would take accents apart.
+pub fn path_of(url: &NSURL) -> Option<PathBuf> {
+    url.path().map(|path| PathBuf::from(path.to_string()))
+}
+
 /// `link` as a web address, or `None` for anything that is not http(s) with a host. Links come back from servers, so
 /// only these are ever opened.
 pub fn web_url(link: &str) -> Option<Retained<NSURL>> {

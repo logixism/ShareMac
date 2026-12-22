@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, Weak};
-use objc2_app_kit::{NSButton, NSTextField, NSView};
+use objc2_app_kit::{NSButton, NSColor, NSLineBreakMode, NSTextView, NSView};
 use objc2_core_foundation::CFType;
 use objc2_core_graphics::CGImage;
 use objc2_core_image::{CIContext, CIFilter};
@@ -17,14 +17,14 @@ use super::hud::{self, HudOptions};
 use super::kit::Action;
 use super::kit::controls::{
     ButtonSpec, ButtonStyle, Design, Font, HAlign, Ink, Insets, Weight, button, fix_size, hstack, padded, spacer,
-    symbol_label, vstack, wrapping_label,
+    symbol_label, vstack,
 };
 use super::kit::glass::{Corner, glass};
 use super::kit::panel::GlassPanel;
 use crate::core::clipboard;
 use crate::platform::geometry::{RectExt, screen_with_mouse};
 use crate::platform::graphics::Color;
-use crate::platform::{CGPoint, Image, mtm};
+use crate::platform::{CGPoint, CGSize, Image, mtm};
 
 const WIDTH: f64 = 248.0;
 
@@ -98,7 +98,7 @@ fn content(mtm: MainThreadMarker, link: &str, code: &CGImage, close: Action) -> 
         mtm,
         12.0,
         HAlign::Center,
-        &[&header, &code_card(mtm, code), &link_label(mtm, link), &copy_button(mtm, link)],
+        &[&header, &code_card(mtm, code), &link_text(mtm, link), &copy_button(mtm, link)],
     );
     let surface = glass(mtm, &padded(mtm, &column, Insets::all(18.0)), Corner::Radius(28.0), None);
     padded(mtm, &surface, Insets::all(20.0))
@@ -127,37 +127,30 @@ fn code_card(mtm: MainThreadMarker, code: &CGImage) -> Retained<NSView> {
     card
 }
 
-/// The link on at most two lines, without its middle when it is longer.
-fn link_label(mtm: MainThreadMarker, link: &str) -> Retained<NSTextField> {
-    let font = Font::system(12.0, Weight::Regular).design(Design::Monospaced);
-    let label = wrapping_label(mtm, "0\n0", font, Ink::Primary, WIDTH, 0);
-    label.setSelectable(true);
-    // AppKit truncates in the middle on a single line only, so the longest text that fits is searched for here.
-    let two_lines = label.intrinsicContentSize().height;
-    let fits = |text: &str| {
-        label.setStringValue(&NSString::from_str(text));
-        label.intrinsicContentSize().height <= two_lines
-    };
-    if fits(link) {
-        return label;
+/// The link on at most two lines, without its middle when it is longer. Copying the selection still gives all of it.
+fn link_text(mtm: MainThreadMarker, link: &str) -> Retained<NSTextView> {
+    // A label can only truncate in the middle on a single line.
+    let view = NSTextView::textViewUsingTextLayoutManager(false, mtm);
+    view.setEditable(false);
+    view.setSelectable(true);
+    view.setRichText(false);
+    view.setDrawsBackground(false);
+    view.setTextContainerInset(CGSize::ZERO);
+    view.setFont(Some(&Font::system(12.0, Weight::Regular).design(Design::Monospaced).ns()));
+    view.setTextColor(Some(&NSColor::labelColor()));
+    view.setString(&NSString::from_str(link));
+    // SAFETY: plain getters; the text view keeps both objects.
+    if let (Some(container), Some(layout)) = unsafe { (view.textContainer(), view.layoutManager()) } {
+        container.setWidthTracksTextView(false);
+        container.setLineFragmentPadding(0.0);
+        container.setMaximumNumberOfLines(2);
+        container.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+        container.setSize(CGSize::new(WIDTH, 1000.0));
+        layout.ensureLayoutForTextContainer(&container);
+        let used = layout.usedRectForTextContainer(&container).size;
+        fix_size(&view, Some(used.width.ceil()), Some(used.height.ceil()));
     }
-    let characters: Vec<char> = link.chars().collect();
-    let shortened = |kept: usize| -> String {
-        let tail = kept / 2;
-        let head = kept - tail;
-        characters[..head].iter().chain(&['…']).chain(&characters[characters.len() - tail..]).collect()
-    };
-    let (mut fitting, mut too_long) = (0, characters.len());
-    while too_long - fitting > 1 {
-        let middle = (fitting + too_long) / 2;
-        if fits(&shortened(middle)) {
-            fitting = middle;
-        } else {
-            too_long = middle;
-        }
-    }
-    label.setStringValue(&NSString::from_str(&shortened(fitting)));
-    label
+    view
 }
 
 fn copy_button(mtm: MainThreadMarker, link: &str) -> Retained<NSButton> {

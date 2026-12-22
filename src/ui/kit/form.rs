@@ -1,6 +1,6 @@
 //! Settings forms: titled groups of rows, as SwiftUI's grouped `Form` draws them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
@@ -11,7 +11,7 @@ use objc2_app_kit::{
     NSAccessibility, NSBorderType, NSColor, NSControl, NSControlSize, NSControlStateValueOff, NSControlStateValueOn,
     NSControlTextEditingDelegate, NSFocusRingType, NSImageView, NSPopUpButton, NSScrollElasticity, NSScrollView,
     NSSecureTextField, NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSStackView, NSSwitch, NSTextAlignment,
-    NSTextField, NSTextFieldDelegate, NSView,
+    NSTextField, NSTextFieldDelegate, NSTextView, NSView,
 };
 use objc2_foundation::{NSNotification, NSObjectProtocol, NSString, ns_string};
 
@@ -243,6 +243,7 @@ pub struct Row {
     icon: Option<Retained<NSImageView>>,
     subtitle: Option<Box<dyn Fn() -> Option<String>>>,
     single_line_subtitle: bool,
+    wraps_title: bool,
     content: Content,
     accessory: Option<Retained<NSView>>,
     /// Shows the bound value in the control.
@@ -410,9 +411,30 @@ impl Row {
         Row { single_line_subtitle: true, ..self }
     }
 
+    /// Continues a long title on the next line, for titles the user chooses.
+    pub fn wrapping_title(self) -> Self {
+        Row { wraps_title: true, ..self }
+    }
+
     /// An SF Symbol before the title.
     pub fn symbol(self, name: &str) -> Self {
         Row { icon: Some(symbol(mtm(), name, 13.0, Weight::Regular, Ink::Primary)), ..self }
+    }
+
+    /// Keeps macOS from correcting what is typed into a text row, for commands, codes and addresses.
+    pub fn no_autocorrection(self) -> Self {
+        let delegate = self._handler.as_ref().and_then(|handler| handler.downcast_ref::<TextDelegate>());
+        if let Some(delegate) = delegate {
+            delegate.ivars().takes_text_as_typed.set(true);
+        }
+        self
+    }
+
+    /// The prompt of a text row, when it changes.
+    pub fn live_prompt(self, prompt: impl Fn() -> &'static str + 'static) -> Self {
+        let Content::Field(field) = &self.content else { return self };
+        let field = field.clone();
+        self.on_refresh(move || field.setPlaceholderString(Some(&NSString::from_str(prompt()))))
     }
 
     /// Any view after the control of a text row.
@@ -452,6 +474,7 @@ impl Row {
             icon: None,
             subtitle: None,
             single_line_subtitle: false,
+            wraps_title: false,
             content,
             accessory: None,
             show_value: None,
@@ -598,7 +621,8 @@ impl Row {
         subtitle_label: &mut Option<Retained<NSTextField>>,
     ) -> Retained<NSStackView> {
         let column = vstack(mtm, 2.0, HAlign::Leading, &[]);
-        let title = label(mtm, &self.title, Font::BODY, Ink::Primary);
+        let make_title = if self.wraps_title { flowing_label } else { label };
+        let title = make_title(mtm, &self.title, Font::BODY, Ink::Primary);
         column.addArrangedSubview(&title);
         *title_label = Some(title);
         if self.subtitle.is_some() {
@@ -729,6 +753,9 @@ fn set_hidden(view: &NSView, hidden: bool) {
 
 struct TextDelegateIvars {
     changed: Box<dyn Fn(String)>,
+    takes_text_as_typed: Cell<bool>,
+    /// Whether the window's field editor corrected and replaced text before this field changed that.
+    corrections: Cell<Option<(bool, bool)>>,
 }
 
 define_class!(
@@ -742,8 +769,34 @@ define_class!(
     // SAFETY: NSObjectProtocol has no safety requirements.
     unsafe impl NSObjectProtocol for TextDelegate {}
 
-    // SAFETY: the method has the signature the protocol declares.
+    // SAFETY: the methods have the signatures the protocol declares.
     unsafe impl NSControlTextEditingDelegate for TextDelegate {
+        // Comes with the first keystroke, before there is a word to correct.
+        #[unsafe(method(controlTextDidBeginEditing:))]
+        fn control_text_did_begin_editing(&self, notification: &NSNotification) {
+            let ivars = self.ivars();
+            if ivars.takes_text_as_typed.get()
+                && let Some(editor) = field_editor(notification)
+            {
+                let previous =
+                    (editor.isAutomaticSpellingCorrectionEnabled(), editor.isAutomaticTextReplacementEnabled());
+                ivars.corrections.set(Some(previous));
+                editor.setAutomaticSpellingCorrectionEnabled(false);
+                editor.setAutomaticTextReplacementEnabled(false);
+            }
+        }
+
+        // The other fields of the window use the same editor.
+        #[unsafe(method(controlTextDidEndEditing:))]
+        fn control_text_did_end_editing(&self, notification: &NSNotification) {
+            if let Some((corrects, replaces)) = self.ivars().corrections.take()
+                && let Some(editor) = field_editor(notification)
+            {
+                editor.setAutomaticSpellingCorrectionEnabled(corrects);
+                editor.setAutomaticTextReplacementEnabled(replaces);
+            }
+        }
+
         #[unsafe(method(controlTextDidChange:))]
         fn control_text_did_change(&self, notification: &NSNotification) {
             let Some(Ok(field)) = notification.object().map(|object| object.downcast::<NSTextField>()) else { return };
@@ -757,9 +810,18 @@ define_class!(
     unsafe impl NSTextFieldDelegate for TextDelegate {}
 );
 
+/// The text view that edits the field a notification is about.
+fn field_editor(notification: &NSNotification) -> Option<Retained<NSTextView>> {
+    notification.userInfo()?.objectForKey(ns_string!("NSFieldEditor"))?.downcast().ok()
+}
+
 impl TextDelegate {
     fn new(mtm: MainThreadMarker, changed: impl Fn(String) + 'static) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(TextDelegateIvars { changed: Box::new(changed) });
+        let this = Self::alloc(mtm).set_ivars(TextDelegateIvars {
+            changed: Box::new(changed),
+            takes_text_as_typed: Cell::new(false),
+            corrections: Cell::new(None),
+        });
         // SAFETY: `init` is NSObject's initializer.
         unsafe { msg_send![super(this), init] }
     }

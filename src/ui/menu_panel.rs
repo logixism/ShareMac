@@ -25,7 +25,7 @@ use super::kit::controls::{
     ButtonSpec, ButtonStyle, Design, Font, HAlign, Ink, Insets, Weight, button, divider, fill, fix_size, hstack, label,
     spacer, symbol, symbol_label, tile, vstack,
 };
-use super::kit::drag::{DragView, DragWriter};
+use super::kit::drag::{DragView, DragWriter, file_writer};
 use super::kit::glass::{Corner, container, glass};
 use super::kit::panel::GlassPanel;
 use super::{history_window, settings, thumbnail};
@@ -95,6 +95,10 @@ fn open(button: &NSStatusBarButton) {
     let panel = GlassPanel::new(mtm, &glass(mtm, &host, Corner::Radius(16.0), None), true);
     panel.setLevel(NSPopUpMenuWindowLevel);
     panel.setMovableByWindowBackground(false);
+    // Opening it doesn't activate the app.
+    panel.setAllowsToolTipsWhenApplicationIsInactive(true);
+    // The content is replaced while the panel is open, and Tab has to find the new buttons.
+    panel.setAutorecalculatesKeyViewLoop(true);
     panel.setHasShadow(true);
     // Fading out would leave it in a screenshot.
     panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
@@ -131,6 +135,8 @@ fn open(button: &NSStatusBarButton) {
     });
     OPEN.set(Some(open.clone()));
     open.panel.makeKeyAndOrderFront(None);
+    // No control has the focus until Tab is pressed.
+    open.panel.makeFirstResponder(None);
     button.highlight(true);
     // The button removes its highlight when the press that opened the panel ends. Only then does the run loop return to
     // its default mode.
@@ -414,6 +420,7 @@ fn capture_tile(mtm: MainThreadMarker, action: HotkeyAction, stops_recording: bo
         (action.symbol(), Ink::Primary, action.short_title())
     };
     let shortcut = Preferences::shared().workflow_for(action).shortcut.map(|shortcut| shortcut.display());
+    let spoken = spoken_name(title, shortcut.as_deref());
     let labels = vstack(
         mtm,
         5.0,
@@ -426,9 +433,15 @@ fn capture_tile(mtm: MainThreadMarker, action: HotkeyAction, stops_recording: bo
         ],
     );
     let content = centered(mtm, &labels, LABEL_WIDTH, 70.0);
-    let tile = tile(mtm, &content, 16.0, action.title(), closing(move || services::run_action(action)));
+    let run = closing(move || services::run_action(action));
+    let tile = tile(mtm, &content, 16.0, &spoken, action.title(), run);
     fix_size(&tile, Some(WIDTH), None);
     tile
+}
+
+/// What VoiceOver says for a tile: the texts on it.
+fn spoken_name(title: &str, shortcut: Option<&str>) -> String {
+    shortcut.map_or_else(|| title.to_owned(), |shortcut| format!("{title}, {shortcut}"))
 }
 
 /// A label set up to 20 % smaller when it is wider than `width`.
@@ -461,8 +474,10 @@ fn workflow_tile(mtm: MainThreadMarker, workflow: &Workflow) -> Retained<NSView>
     let shown = if workflow.is_built_in { workflow.action.short_title() } else { &title };
     let icon = symbol(mtm, workflow.action.symbol(), 11.0, Weight::Medium, Ink::Primary);
     let name = label(mtm, shown, Font::system(11.0, Weight::Medium), Ink::Primary);
-    let shortcut = workflow.shortcut.map(|shortcut| {
-        let view = label(mtm, &shortcut.display(), SHORTCUT_FONT, Ink::Secondary);
+    let keys = workflow.shortcut.map(|shortcut| shortcut.display());
+    let spoken = spoken_name(shown, keys.as_deref());
+    let shortcut = keys.map(|keys| {
+        let view = label(mtm, &keys, SHORTCUT_FONT, Ink::Secondary);
         // A long name gives way to it.
         view.setContentCompressionResistancePriority_forOrientation(750.0, NSLayoutConstraintOrientation::Horizontal);
         view
@@ -473,7 +488,7 @@ fn workflow_tile(mtm: MainThreadMarker, workflow: &Workflow) -> Retained<NSView>
     }
     let content = centered(mtm, &hstack(mtm, 6.0, &views), WIDTH - 2.0 * TILE_PADDING, 22.0);
     let workflow = workflow.clone();
-    let tile = tile(mtm, &content, 12.0, &title, closing(move || services::run(&workflow)));
+    let tile = tile(mtm, &content, 12.0, &spoken, &title, closing(move || services::run(&workflow)));
     fix_size(&tile, Some(WIDTH), None);
     tile
 }
@@ -482,8 +497,6 @@ fn delay_control(mtm: MainThreadMarker, controller: &PanelController) -> Retaine
     let control = NSSegmentedControl::new(mtm);
     control.setTranslatesAutoresizingMaskIntoConstraints(false);
     control.setControlSize(NSControlSize::Small);
-    // As the only control that takes focus, it would show a focus ring whenever the panel opens.
-    control.setRefusesFirstResponder(true);
     control.setTrackingMode(NSSegmentSwitchTracking::SelectOne);
     control.setSegmentCount(CAPTURE_DELAYS.len() as isize);
     for (index, seconds) in CAPTURE_DELAYS.into_iter().enumerate() {
@@ -555,8 +568,7 @@ fn recent_thumb(mtm: MainThreadMarker, item: &Recent) -> Retained<DragView> {
     fill(&frame, &border, Insets::default());
 
     let path = item.path.clone();
-    let writer: DragWriter =
-        Rc::new(move || path.exists().then(|| ProtocolObject::from_retained(files::file_url(&path))));
+    let writer: DragWriter = Rc::new(move || path.exists().then(|| file_writer(&path)));
     let clicked = item.clone();
     let open = closing(move || match clicked.kind {
         HistoryKind::Image => services::open_in_editor(&clicked.path),
