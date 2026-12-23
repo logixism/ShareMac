@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-labelledby="title">
+  <title id="title">ShareMac</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#202052"/>
+      <stop offset=".48" stop-color="#5552a2"/>
+      <stop offset=".8" stop-color="#d987ab"/>
+      <stop offset="1" stop-color="#ffc183"/>
+    </linearGradient>
+    <radialGradient id="dusk" cx="84%" cy="74%" r="48%" gradientTransform="translate(0 -.74) scale(1 2)">
+      <stop stop-color="#ffb474"/>
+      <stop offset=".33" stop-color="#ff6867" stop-opacity=".57"/>
+      <stop offset="1" stop-color="#a83ac9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#f694a3"/>
+      <stop offset="1" stop-color="#4e53b5"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1200" height="280" rx="24"/></clipPath>
+    <rect id="handle" x="-6" y="-6" width="12" height="12" rx="3" fill="white" stroke="#191833" stroke-opacity=".4"/>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="280" fill="url(#sky)"/>
+    <rect width="1200" height="280" fill="url(#dusk)"/>
+    <g fill="white" opacity=".8">
+      <circle cx="79" cy="72" r="2"/><circle cx="142" cy="117" r="1.5"/>
+      <circle cx="244" cy="30" r="1.5"/><circle cx="285" cy="86" r="2"/>
+      <circle cx="394" cy="20" r="1"/><circle cx="742" cy="29" r="1.5"/>
+      <circle cx="936" cy="54" r="2"/><circle cx="1118" cy="82" r="1.5"/>
+      <path d="M170 42l2 8 8 2-8 2-2 8-2-8-8-2 8-2zM1062 20l1.5 6 6 1.5-6 1.5-1.5 6-1.5-6-6-1.5 6-1.5z"/>
+    </g>
+    <circle cx="1002" cy="155" r="41" fill="#ffe5b0"/>
+    <path fill="#9c589a" d="M0 114Q135 74 230 129T444 172Q538 166 638 187T849 177L912 166Q951 168 985 189L1200 135V220H0Z"/>
+    <path fill="#5e4694" d="M0 130Q112 90 206 136C338 201 383 140 573 205L635 220H0ZM1200 100C1087 111 1090 163 991 184L887 211H1200Z"/>
+    <path fill="url(#water)" d="M0 202H1200V280H0Z"/>
+    <path fill="#ffd09c" d="M890 202h198l-162 4zm83 9h65l-54 3zm-36 9h108l-59 3zm42 10h48l-32 2z"/>
+    <path fill="#39367e" d="M0 82C117 100 167 181 322 173S515 193 645 211L0 229ZM1200 134C1113 133 1062 200 927 207L1200 220Z"/>
+    <path fill="#24265d" d="M0 147C91 125 201 198 329 210Q458 219 533 239L0 252ZM1200 175C1095 178 1093 225 826 226L1200 248Z"/>
+    <path fill="#141738" d="M0 157C200 224 208 216 362 238S532 252 639 280H0ZM1200 189C1047 250 888 223 730 280H1200Z"/>
+    <path fill="#0d1030" fill-opacity=".26" fill-rule="evenodd" d="M0 0H1200V280H0ZM320 52H880V228H320Z"/>
+  </g>
+
+  <text x="600" y="167" text-anchor="middle" fill="white" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="100" font-weight="750" letter-spacing="-4">ShareMac</text>
+  <path fill="#ff5047" d="M418 193Q539 169 762 180C809 183 796 195 772 193Q591 182 423 201C408 203 405 196 418 193Z"/>
+  <rect x="320" y="52" width="560" height="176" fill="none" stroke="white" stroke-width="2"/>
+  <g>
+    <use href="#handle" x="320" y="52"/><use href="#handle" x="600" y="52"/><use href="#handle" x="880" y="52"/>
+    <use href="#handle" x="320" y="140"/><use href="#handle" x="880" y="140"/>
+    <use href="#handle" x="320" y="228"/><use href="#handle" x="600" y="228"/><use href="#handle" x="880" y="228"/>
+  </g>
+  <g transform="translate(877 218) rotate(-14) scale(2)" stroke-linejoin="round">
+    <path d="M0 0V23L5.6 17.9 9.4 26.6 13.1 25 9.5 16.5H16.6Z" fill="#121316" stroke="white" stroke-width="2.8"/>
+    <path d="M0 0L11.25 25.8 13.1 25 9.5 16.5H16.6Z" fill="#40444c"/>
+    <path d="M0 0V23L5.6 17.9 9.4 26.6 11.25 25.8Z" fill="#121316"/>
+  </g>
+</svg>

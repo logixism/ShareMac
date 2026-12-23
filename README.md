@@ -1,92 +1,177 @@
-# ShareMac
+# ![ShareMac](.github/sharemac.svg)
 
-A native macOS take on [ShareX](https://getsharex.com): capture the screen, annotate the frozen screenshot in place, and share it. Built in Rust on AppKit and the macOS 26 Liquid Glass APIs.
+<p align="center">
+  Screenshots and screen recordings from your Mac's menu bar, inspired by <a href="https://getsharex.com">ShareX</a>.
+</p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/logixism/ShareMac/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/logixism/ShareMac?style=flat-square&amp;logo=github&amp;label=release&amp;color=ff524a"></a>
+  <a href="https://github.com/logixism/ShareMac/releases"><img alt="Total downloads" src="https://img.shields.io/github/downloads/logixism/ShareMac/total?style=flat-square&amp;label=downloads&amp;color=4789ef"></a>
+  <a href="#download"><img alt="macOS 15 or later" src="https://img.shields.io/badge/macOS-15%2B-4169E1?style=flat-square&amp;logo=apple&amp;logoColor=white"></a>
+  <a href="#build"><img alt="Rust 1.89 or later" src="https://img.shields.io/badge/Rust-1.89%2B-D96035?style=flat-square&amp;logo=rust&amp;logoColor=white"></a>
+  <a href="https://github.com/logixism/ShareMac/actions/workflows/release.yml"><img alt="Release build status" src="https://img.shields.io/github/actions/workflow/status/logixism/ShareMac/release.yml?style=flat-square&amp;logo=githubactions&amp;logoColor=white&amp;label=build"></a>
+</p>
 
-- **Region capture with in-place annotation.** The screen freezes the moment you press the shortcut. Drag a region (or click a window to snap to it, click the desktop or press Space for the whole display). Then annotate right there, on the frozen screen, with a Liquid Glass toolbar next to the selection.
-  - Tools: select/move/resize, rectangle, ellipse, line, arrow, pen, highlighter, text, step counter, spotlight, pixelate, blur, smart eraser (paints over a region with the color under the first click, like ShareX), mouse pointer
-  - Resize what you drew: pick it with the select tool (V) and drag its handles. Rectangles, ellipses, spotlights, pixelate, blur and eraser areas and pen and highlighter strokes have eight; lines and arrows have one at each end. Shift keeps the proportions, or the line on 45° steps.
-  - Bend lines and arrows: a selected line or arrow has a third, filled handle in its middle. Drag it and the line curves through that point; drag it back onto the straight line and it is straight again. The curve turns and scales with the line when you move an end.
-  - 9-color palette, size slider with a live preview of the size in the middle of the region, undo/redo, delete, resize handles for the selection
-  - Double-click the rectangle, ellipse, arrow or text tool (or press F) to fill it: solid shapes, solid or open arrowheads, text background. The icon shows the current state, and each tool remembers its own.
-  - Text options (shown while the Text tool is active or text is selected): font (standard, rounded, serif, monospaced), outline, shadow
-  - Mouse pointer: with "Include mouse pointer" on, the pointer is an annotation you can drag, nudge or delete; the Mouse Pointer tool (M) places one anywhere, also in the editor
-  - Magnifier loupe with pixel coordinates and color, crosshair, live size label
-  - Actions: Done (runs the after-capture tasks), Copy, Save As, Pin to screen, Recognize text
-- **Window capture.** Hover to highlight a window, then click it. The window is captured on its own, even the parts covered by other windows, with its shadow if you want it.
-- **Full-screen capture** of the display under the pointer.
-- **Screen recording.** Record a region or a whole display to MP4 (with system audio and microphone if you turn them on) or to GIF. A glass HUD shows the timer with Stop and Discard buttons.
-- **OCR and QR codes.** Select a region and the text is recognized on your Mac with Vision and copied to the clipboard. QR codes and barcodes are decoded too.
-- **Screen color picker.** Uses the frozen screen and the magnifier. A click copies the hex value.
-- **Pin to screen.** Floating, always-on-top images. Scroll or pinch to zoom, ⌥-scroll to change opacity, drag to move, double-click or Esc to close, right-click for more.
-- **After-capture tasks** (ShareX style) decide what happens to a capture: what goes on the clipboard (the image, the file or its path), saving to a folder (PNG/JPEG/HEIC), uploading, opening it in the editor, pinning it, recognizing its text, showing it in Finder, running a script on the file, deleting the file again, a sound, and a floating Quick Access preview. You can drag the preview into another app, or use it to annotate, pin, OCR, upload, or show the file in Finder.
-- **Workflows.** Add shortcuts of your own next to the standard ones, each with its own set of tasks: one key captures a region and copies it, another captures a region, shrinks it with a script and uploads it. See [Workflows](#workflows).
-- **Upload and share.** Send captures, recordings, files and whatever is on the clipboard to a destination of your own, and get the link back on the clipboard. Destinations are ShareX custom uploaders (import the `.sxcu` files you already use) and any S3-compatible bucket. See [Uploading](#uploading).
-- **File names and subfolders from a pattern**, with the same codes as ShareX: `%y-%mo/%pn %t %h.%mi.%s` gives `2026-12/Safari Apple 14.03.22.png` (a slash starts a subfolder). There are codes for the date and time, the app name (`%pn`), the window title (`%t`), a counter (`%i`), random characters (`%ra{8}`) and the image size. Settings › After Capture lists them all.
-- **History** window with thumbnails, filters and quick actions. Each capture remembers the app and window it shows, and search finds a capture by its file name, that app or window, or any text in the image (recognized on your Mac in the background, QR codes included). **Editor** for annotating any image file.
-- **Capture the active window or the last region again** with one shortcut, no picking: the frontmost window, or the same area as your previous region capture (handy for taking the same shot after every change).
-- **Screenshot delay** (3/5/10 s) for every screenshot mode, from the menu or a shortcut. By default it turns itself off after one capture.
-- Global shortcuts you can change, launch at login, and automatic updates from GitHub releases.
+<p align="center">
+  <strong><a href="https://github.com/logixism/ShareMac/releases/latest">Download for Mac</a></strong> ·
+  <a href="#download">Installation</a> ·
+  <a href="#default-shortcuts">Shortcuts</a> ·
+  <a href="#workflows">Workflows</a> ·
+  <a href="#uploading">Uploading</a> ·
+  <a href="https://github.com/logixism/ShareMac/issues">Report a bug</a>
+</p>
 
-## Default shortcuts
+Try it on a tooltip that disappears as soon as you move the mouse. Press <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>4</kbd> while it's visible. ShareMac freezes the screen, so you can take your time drawing a box around it. Press <kbd>A</kbd> to draw an arrow, then <kbd>Return</kbd> to finish.
 
-| Action | Shortcut |
-|---|---|
-| Capture region | ⌥⇧4 |
-| Capture window | ⌥⇧5 |
-| Capture full screen | ⌥⇧3 |
-| Capture active window | ⌥⇧7 |
-| Capture last region | ⌥⇧1 |
-| Record screen (press again to stop) | ⌥⇧6 |
-| Capture text (OCR) | ⌥⇧2 |
-| Color picker | ⌥⇧C |
-| Upload file, upload from clipboard | not set |
-
-While Settings, History, or an editor is open, use ⌘Tab to switch to ShareMac and `` ⌘` `` to cycle through its windows. Closing the last window leaves ShareMac in the menu bar only.
-
-While annotating: `V R E L A P H T N S X B D M` switch tools, F toggles fill (for the active tool or the selected shape), ↩ or double-click = Done, ⌘C copy, ⌘S save as, ⌘Z / ⇧⌘Z undo/redo, ⌫ delete selected, arrow keys nudge, right-click = pick a new region, Esc = cancel. Shift snaps lines to 45° and makes rectangles, ellipses and erasers square. With the Select tool, double-click a text annotation to edit it.
-
-## Workflows
-
-Settings › After Capture holds the default tasks: the everyday ones up front, the rest under *More tasks*. The standard shortcuts all run them. Under Settings › Shortcuts › Workflows, **Add Workflow** makes one more shortcut for an action, with a name and tasks of its own. Workflows also appear in the menu.
-
-- **Run a script** runs a shell command in zsh once the file is saved and before it is uploaded; `"$1"` is the file. Example: `pngquant --force --ext .png "$1"`. A script gets one minute. If it fails, ShareMac says so and carries on with the other tasks.
-- **Open in editor** is for captures that skip the annotation overlay (window, full screen, active window, last region). The other tasks run when you press Done; closing the editor drops the capture.
-- **Delete the file afterwards** removes the local file once it is uploaded (it stays if the upload fails), or right after the other tasks when nothing is uploaded.
-- The tasks that work on the file need *Save to capture folder*. Recordings are always saved; the clipboard, upload, script, Finder, delete and preview tasks apply to them.
-
-## Uploading
-
-Set it up in Settings › Upload. Nothing is uploaded until you add a destination.
-
-- **Custom uploaders.** Import ShareX `.sxcu` files (or drop them on the Upload tab). Image, text and file uploaders and URL shorteners work, with the request bodies ShareX has (multipart, binary, JSON, XML, form) and its response syntax: `{json:…}`, `{regex:…}`, `{xml:…}`, `{header:…}`, `{response}`, `{responseurl}`, `{random:…}`, `{base64:…}`. Files from older ShareX versions (`$json:…$`, `RegexList`) are converted on import. Functions that open a dialog in ShareX (`{select}`, `{inputbox}`, `{prompt}`, `{outputbox}`) are not supported.
-- **S3-compatible storage.** Amazon S3, Cloudflare R2, Backblaze B2, MinIO and the like: endpoint, region, bucket and keys, an optional folder (name codes work, e.g. `shots/%y/%mo`) and an optional public address for the links.
-- **Destinations per kind.** With one destination, everything it accepts goes there. Once there is a choice, you pick which one takes images, text, other files and recordings, and which shortens links. Images and text use the file destination when they have none of their own.
-- **What you can upload.** Every capture and recording (turn on Upload under Settings › After Capture), a capture from its floating preview or from History, files (Upload File…), and the clipboard (Upload Clipboard): copied files, an image, or text. A web address on the clipboard is shortened instead when a URL shortener is set up.
-- **After the upload** ShareMac can copy the link, open it, shorten it and show a QR code. *Name on the server* gives uploads their own name pattern, for example `%ra{10}` for links nobody can guess.
-- **History** marks uploaded items, has an Uploads filter, and keeps the link and the deletion link (when the host returns one), also for uploads that have no local copy.
-
-The S3 secret key is stored in your login keychain. Custom uploaders are stored with their tokens, like the `.sxcu` files themselves, in `~/Library/Application Support/ShareMac/uploads.json`. Upload hosts need `https`; plain `http` only works for servers on your Mac or your local network.
+You can paste the screenshot straight into a message. By default, ShareMac also saves a PNG in `~/Pictures/ShareMac`. If you'd rather paste a link, set up a [ShareX uploader or S3 bucket](#uploading).
 
 ## Download
 
-Every GitHub release has a `ShareMac-<tag>.dmg` and a `ShareMac-<tag>.zip`, built by `.github/workflows/release.yml` (Apple silicon, macOS 15+). The build is signed with a self-signed certificate and not notarized, so macOS blocks the first launch: open the disk image (or unzip) and drag `ShareMac.app` to `/Applications`, then run `xattr -dr com.apple.quarantine /Applications/ShareMac.app`, or allow it under System Settings › Privacy & Security › Open Anyway.
+You'll need an Apple silicon Mac running macOS 15 or later.
 
-After that, ShareMac updates itself with [Sparkle](https://sparkle-project.org): it checks the latest release's `appcast.xml` once a day, and **Check for Updates…** in Settings › General checks right away. Every release is signed with the same certificate, so the Screen Recording permission stays after an update.
+1. Download the [latest DMG or ZIP](https://github.com/logixism/ShareMac/releases/latest). Open the disk image or unzip the archive, then drag `ShareMac.app` to `/Applications`.
+2. Open ShareMac. If macOS blocks it, go to **System Settings › Privacy & Security › Open Anyway**. The releases are self-signed and Apple hasn't notarized them.
+3. Start a capture from the menu bar. When macOS asks, allow ShareMac under **Privacy & Security › Screen & System Audio Recording**.
+
+<details>
+<summary>First launch and automatic updates</summary>
+
+If you've verified the download and prefer Terminal, the alternative to **Open Anyway** is `xattr -dr com.apple.quarantine /Applications/ShareMac.app`. This removes the quarantine flag from the app and its contents.
+
+[Sparkle](https://sparkle-project.org) checks the latest release's `appcast.xml` daily. To check now, use **Settings › General › Check for Updates…**. Releases use the same signing certificate so macOS remembers your Screen Recording permission across updates.
+
+</details>
+
+## Features
+
+### Default shortcuts
+
+Change any shortcut in **Settings › Shortcuts**. <kbd>⌥</kbd> is Option and <kbd>⇧</kbd> is Shift.
+
+| Shortcut | Action | How it works |
+| :--- | :--- | :--- |
+| <kbd>⌥⇧4</kbd> | Region | Drag to select, click a window to snap to it, or press Space for the whole display. Annotate right on the frozen screen. |
+| <kbd>⌥⇧5</kbd> | Window | Click a window to capture it on its own, even the parts behind other windows. The shadow is optional. |
+| <kbd>⌥⇧7</kbd> | Active window | Capture the frontmost window without picking it first. |
+| <kbd>⌥⇧3</kbd> | Full screen | Capture the display under the pointer. |
+| <kbd>⌥⇧1</kbd> | Last region | Capture the same area again. Handy for before and after shots. |
+| <kbd>⌥⇧6</kbd> | Record screen | Record a region or display as MP4 or GIF. MP4 can include system audio and your mic. Press again to stop, or discard the recording from the timer. |
+| <kbd>⌥⇧2</kbd> | Text (OCR) | Select text to copy it. ShareMac uses Vision on your Mac and can also read QR codes and barcodes. |
+| <kbd>⌥⇧C</kbd> | Color picker | Use the magnifier to find a pixel, then click to copy its hex color. |
+
+To give yourself time to open a menu, set the screenshot delay to 3, 5, or 10 seconds. It turns off after one shot by default.
+
+**Upload File** and **Upload from Clipboard** have no shortcuts until you assign them.
+
+### Annotating a screenshot
+
+Drag the handles around the selection to adjust the crop, or right-click to start over. The crosshair and magnifier help you line up the edges down to the pixel. The toolbar sits alongside the selection and has the same tools you'll find when you open an image in the editor.
+
+<details>
+<summary>All 14 tools and their keys</summary>
+
+| Key | Tool | Key | Tool |
+| :---: | :--- | :---: | :--- |
+| <kbd>V</kbd> | Select & Move | <kbd>T</kbd> | Text |
+| <kbd>R</kbd> | Rectangle | <kbd>N</kbd> | Step Counter |
+| <kbd>E</kbd> | Ellipse | <kbd>S</kbd> | Spotlight |
+| <kbd>L</kbd> | Line | <kbd>X</kbd> | Pixelate |
+| <kbd>A</kbd> | Arrow | <kbd>B</kbd> | Blur |
+| <kbd>P</kbd> | Pen | <kbd>D</kbd> | Smart Eraser |
+| <kbd>H</kbd> | Highlighter | <kbd>M</kbd> | Mouse Pointer |
+
+Press <kbd>V</kbd> to select an annotation. Drag the handles to resize it, use the arrow keys to nudge it, or press <kbd>Delete</kbd> to remove it. Hold <kbd>Shift</kbd> to keep proportions or snap lines to 45° increments.
+
+- To bend a line or arrow, drag its middle handle. Drag it back onto the line to straighten it.
+- Double-click text to edit it. Choose a standard, rounded, serif, or monospaced font and add an outline or shadow.
+- Press <kbd>F</kbd> or double-click a tool to toggle a shape's fill, an arrowhead, or a text background. Each tool remembers its setting.
+- Smart Eraser paints with the color under your first click. Start on a blank patch next to what you want to cover.
+- With **Include mouse pointer** on, you can move or delete the captured pointer like any other annotation. Press <kbd>M</kbd> to place one yourself.
+
+The toolbar has nine colors and a size slider with a live preview. Use <kbd>⌘Z</kbd> to undo and <kbd>⇧⌘Z</kbd> to redo.
+
+</details>
+
+Press <kbd>Return</kbd> for **Done** to run your [after-capture tasks](#workflows). You can also copy (<kbd>⌘C</kbd>), save as (<kbd>⌘S</kbd>), pin the image, or recognize text. <kbd>Esc</kbd> clears the selected annotation first, then cancels the capture.
+
+### Keeping a screenshot handy
+
+Drag the floating preview into another app, or use it to annotate, upload, copy text, or show the file in Finder. **Pin to Screen** keeps a screenshot above your other windows. Drag to move it, scroll or pinch to zoom, and hold <kbd>⌥</kbd> while scrolling to change opacity. Double-click or press <kbd>Esc</kbd> to close it.
+
+If you remember an error message but not the file name, type the message into **History**. ShareMac indexes text and QR codes on your Mac in the background. You can also search by app, window title, or file name.
+
+While Settings, History, or an editor is open, <kbd>⌘Tab</kbd> switches to ShareMac and <kbd>⌘`</kbd> cycles through its windows. Close the last window and ShareMac stays in the menu bar. You can set it to launch at login.
+
+## Workflows
+
+For bug reports, you might want a link instead of an image. Leave **Upload** off in **Settings › After Capture** and give bug reports their own shortcut:
+
+1. [Add an upload destination](#uploading) and leave **Copy the link** on.
+2. Choose **Settings › Shortcuts › Add Workflow › Capture Region**.
+3. Name it `Bug report`, turn on **Upload**, then assign a shortcut in the Workflows list.
+
+When the upload finishes, paste the link into the report. Your usual region shortcut still copies the image. Both shortcuts also appear in the menu bar.
+
+<details>
+<summary>File names, scripts, and other after-capture tasks</summary>
+
+The built-in shortcuts use **Settings › After Capture**. Choose what to copy (image, file, path, or nothing), whether to save a PNG, JPEG, or HEIC, and whether to play a sound or show the preview.
+
+File names use ShareX patterns. For example, `%y-%mo/%pn %t %h.%mi.%s` gives `2026-12/Safari Apple 14.03.22.png`. The slash starts a subfolder. `%pn` is the app, `%t` is the window title, `%i` is a counter, and `%ra{8}` gives eight random characters. Settings lists all the codes, including image dimensions.
+
+Under **More tasks** you can pin a capture, recognize text, show the file in Finder, or run a script.
+
+- **Open in editor** lets you annotate a window, full screen, or repeat capture before the other tasks run. Press **Done** to continue. Closing the editor drops the capture.
+- **Run a script** runs a zsh command after saving and before uploading. `"$1"` is the file. For example, with `pngquant` installed, `pngquant --force --ext .png "$1"` compresses a PNG in place. The script has one minute. If it fails, ShareMac reports the error and continues with the remaining tasks.
+- **Delete the file afterwards** removes the local copy after a successful upload. If the upload fails, the file stays. With uploads off, deletion happens after the other tasks.
+
+Tasks that need a file require **Save to capture folder**. ShareMac always saves recordings. Clipboard, upload, script, Finder, deletion, and preview tasks also work on recordings.
+
+</details>
+
+## Uploading
+
+Nothing uploads by default. In **Settings › Upload**, choose where to send your files:
+
+- **Import ShareX Uploader…** opens a `.sxcu` file. You can also drop one onto the Upload tab.
+- **Add S3 Bucket…** works with Amazon S3, Cloudflare R2, Backblaze B2, MinIO, and other S3-compatible services. Enter the endpoint, region, bucket, and keys. You can set a folder such as `shots/%y/%mo` and a public address for links.
+
+To share one screenshot, upload it from the preview or History. For automatic uploads, turn on **Upload** in **Settings › After Capture**.
+
+You can also copy a file, image, or text and choose **Upload Clipboard** from the menu bar. If you've set up a URL shortener, try it with a web address to get a short link.
+
+ShareMac can copy, open, or shorten the link, or show it as a QR code. **History › Uploads** keeps the link and any deletion link the host returns, even if you remove the local copy.
+
+<details>
+<summary>Destination rules and ShareX compatibility</summary>
+
+If you have several destinations, you can pick a different one for each kind of upload: images, text, other files, recordings, and URL shortening. Images and text use the file destination if they don't have one of their own. **Name on the server** sets a separate naming pattern for uploads, such as `%ra{10}` for a random name.
+
+Custom uploaders support multipart, binary, JSON, XML, and form bodies. Response syntax includes `{json:…}`, `{regex:…}`, `{xml:…}`, `{header:…}`, `{response}`, `{responseurl}`, `{random:…}`, and `{base64:…}`. ShareMac converts older `$json:…$` and `RegexList` syntax on import. Functions that open a dialog in ShareX (`{select}`, `{inputbox}`, `{prompt}`, `{outputbox}`) don't work here.
+
+</details>
+
+> [!NOTE]
+> ShareMac stores your S3 secret key in the login keychain. It saves custom uploaders, including their tokens, in `~/Library/Application Support/ShareMac/uploads.json`. Keep that file as private as your original `.sxcu` files. Uploads require HTTPS unless the server is on your Mac or local network.
 
 ## Build
 
-Requires macOS 15+, Rust 1.89 or newer, and the Command Line Tools (Xcode isn't needed).
+ShareMac uses Rust and AppKit, with Liquid Glass on macOS 26. To build from source, you'll need macOS 15 or later, Rust 1.89 or newer, and the Command Line Tools. You don't need the full Xcode app.
 
 ```sh
-./scripts/build-app.sh             # → build/ShareMac.app
+./scripts/build-app.sh
 open build/ShareMac.app
-./scripts/make-dmg.sh              # optional: → build/ShareMac.dmg
 ```
 
-ShareMac runs in the menu bar. The first capture asks for **Screen & System Audio Recording** permission (System Settings › Privacy & Security).
+To package the app as `build/ShareMac.dmg`, run `./scripts/make-dmg.sh` after the build.
 
-On first run, the build script creates a self-signed certificate called "ShareMac Local Signing" in your login keychain and signs every build with it. Because the app's identity stays the same, macOS keeps the permission and the login item across rebuilds. The certificate only works on your Mac. To share ShareMac with other people, build with an Apple Developer ID certificate: `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build-app.sh`, then notarize the app.
+The first build creates a self-signed certificate called "ShareMac Local Signing" in your login keychain. Reusing it lets macOS remember the Screen Recording permission and login item across rebuilds. If signing falls back to ad hoc, you'll need to grant permission again after each rebuild.
 
-The app icon's source is `Resources/AppIcon.icon`, an Icon Composer document with SVG layers. After you edit it, run `cargo run --example make_icon` to render `Resources/AppIcon.icns` (this needs Icon Composer for `ictool`), and commit both.
+<details>
+<summary>Distribution and app icon</summary>
+
+The local certificate only works on your Mac. To distribute your own build, run `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build-app.sh` and notarize the app. The project's [release workflow](.github/workflows/release.yml) builds `ShareMac-<tag>.dmg` and `ShareMac-<tag>.zip` for Apple silicon.
+
+Edit `Resources/AppIcon.icon` in Icon Composer, then run `cargo run --example make_icon` to render `Resources/AppIcon.icns`. The command needs Icon Composer's `ictool`. Commit both files.
+
+</details>
